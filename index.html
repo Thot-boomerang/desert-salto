@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Désert Salto</title>
+<meta name="description" content="Motocross en ligne jusqu’à 6 : saltos, vrilles et coups de pied dans le désert.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23e2501c'/><path d='M4 25 Q18 24 26 9' stroke='%23f7ead6' stroke-width='5' fill='none'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="vue"></canvas>
+
+<div id="chargement"><b>DÉSERT SALTO</b><span id="chargeTexte">Le sable se met en place…</span></div>
+
+<main id="menu" hidden>
+  <h1>Désert<br>Salto</h1>
+  <form id="accueil">
+    <label class="champ">Ton pseudo<input id="pseudo" maxlength="16" autocomplete="off" spellcheck="false" required></label>
+    <fieldset><legend>Ta moto <output id="nomMoto"></output></legend><div id="motos" class="choix"></div></fieldset>
+    <fieldset><legend>Ta tête <output id="nomTete"></output></legend><div class="fleches"><button type="button" id="tetePrec" aria-label="Tête précédente">◀</button><strong id="teteCourante"></strong><button type="button" id="teteSuiv" aria-label="Tête suivante">▶</button></div></fieldset>
+    <button class="grand" id="entrer">Créer un serveur</button>
+    <p id="erreur" role="alert"></p>
+  </form>
+
+  <section id="salon" hidden>
+    <ol id="podium" hidden></ol>
+    <div id="invitation"><span>Envoie ce lien à tes potes</span><div class="lien"><input id="lien" readonly aria-label="Lien du serveur"><button type="button" id="copier">Copier</button></div></div>
+    <h2>Pilotes <output id="combien"></output></h2>
+    <ul id="pilotes"></ul>
+    <div id="hote">
+      <fieldset><legend>Durée</legend><div id="durees" class="segments"><label><input type="radio" name="duree" value="180">3 min</label><label><input type="radio" name="duree" value="300" checked>5 min</label><label><input type="radio" name="duree" value="600">10 min</label></div></fieldset>
+      <button class="grand" id="lancer" type="button">Lancer la partie</button>
+    </div>
+    <p id="attente">En attente du départ : c’est l’hôte qui lance la partie.</p>
+  </section>
+</main>
+
+<aside id="aide" hidden></aside>
+
+<div id="hud" hidden>
+  <div id="chrono">0:00</div>
+  <ol id="scores"></ol>
+  <div id="annonce"></div>
+  <div id="figure"><b></b><strong></strong><small></small></div>
+  <div id="conseil"></div>
+  <canvas id="carte" width="190" height="190"></canvas>
+  <div id="compteur">
+    <div id="double">×2 prochaine figure</div>
+    <div class="vitesse"><b id="vitesse">0</b> km/h</div>
+    <div id="nitros"><i></i><i></i><i></i><span>nitro</span></div>
+    <div id="equilibre"><i></i><span>équilibre</span></div>
+  </div>
+  <div id="rappel">H : commandes</div>
+</div>
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

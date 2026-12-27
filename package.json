@@ -1,0 +1,1 @@
+{"name":"desert-salto","private":true,"type":"module","scripts":{"test":"node test.mjs"}}

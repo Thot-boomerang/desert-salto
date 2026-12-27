@@ -1,0 +1,9 @@
+# Désert Salto
+
+Motocross en ligne jusqu'à 6 joueurs, dans le navigateur : saltos, vrilles, grinds et coups de pied dans le désert. Le plus de points à la fin du temps gagne.
+
+L'hôte crée un serveur, envoie le lien, puis lance la partie quand tout le monde est là. Sa page doit rester ouverte : c'est elle qui fait serveur.
+
+Aucune installation ni compilation : des fichiers statiques servis par GitHub Pages. En local, n'importe quel serveur de fichiers convient. Tests de conduite : `node test.mjs`.
+
+Bibliothèques (dossier `vendor/`, licence MIT) : three.js, PeerJS.

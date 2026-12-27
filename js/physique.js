@@ -1,0 +1,372 @@
+// La conduite, les figures, les chutes. Aucun rendu ici : ce fichier se teste avec Node (test.mjs).
+// Repère de la moto : +Z devant, +Y en haut, +X à gauche.
+import * as THREE from '../vendor/three.module.js'
+import { hauteur, normale, dansParc, piste, obstacleProche, RAILS, borne, melange, DEMI } from './monde.js'
+
+const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion()
+export const GRAVITE = 11, GARDE = 0.75 // GARDE : hauteur du centre de la moto au-dessus du sol
+const VMAX = 31, VNITRO = 44, TAU = Math.PI * 2
+export const MODES = ['roule', 'air', 'grind', 'chute', 'debout', 'monte']
+export const POSES = [null, 'Superman', 'Sans les mains', 'Can-can']
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1)
+const t1 = V(), t2 = V(), t3 = V(), n = V(), q1 = Q(), m1 = new THREE.Matrix4()
+
+export function base(avant, haut, out) { // orientation à partir d'une direction et d'une normale
+  t1.copy(haut).cross(avant).normalize(); t2.copy(t1).cross(haut).normalize()
+  return out.setFromRotationMatrix(m1.makeBasis(t1, haut, t2))
+}
+
+// ---------------------------------------------------------------- pantin (chute du pilote)
+export const ARTICULATIONS = ['bassin', 'buste', 'tete', 'epauleG', 'epauleD', 'coudeG', 'coudeD', 'mainG', 'mainD', 'hancheG', 'hancheD', 'genouG', 'genouD', 'piedG', 'piedD']
+const LIENS = [[0, 1], [1, 2], [1, 3], [1, 4], [3, 4], [0, 9], [0, 10], [9, 10], [3, 9], [4, 10], [3, 10], [4, 9], [3, 5], [4, 6], [5, 7], [6, 8], [9, 11], [10, 12], [11, 13], [12, 14], [2, 3], [2, 4]]
+const LONGUEURS = [0.5, 0.26, 0.2, 0.2, 0.4, 0.1, 0.1, 0.2, 0.5, 0.5, 0.58, 0.58, 0.29, 0.29, 0.28, 0.28, 0.44, 0.44, 0.46, 0.46, 0.33, 0.33]
+export class Pantin {
+  constructor(joints, vitesse) {
+    this.p = joints.map((j) => j.clone())
+    this.avant = joints.map((j, i) => j.clone().addScaledVector(vitesse, -1 / 120).add(t1.set(Math.sin(i * 7), Math.sin(i * 5), Math.sin(i * 3)).multiplyScalar(0.012)))
+  }
+  pas(dt, cible) {
+    let mouvement = 0
+    for (let i = 0; i < this.p.length; i++) {
+      const p = this.p[i], a = this.avant[i], vx = (p.x - a.x) * 0.998, vy = (p.y - a.y) * 0.998, vz = (p.z - a.z) * 0.998
+      mouvement += Math.abs(vx) + Math.abs(vy) + Math.abs(vz)
+      a.copy(p); p.x += vx; p.y += vy - GRAVITE * dt * dt; p.z += vz
+    }
+    if (cible) { t1.copy(cible).sub(this.p[0]).multiplyScalar(0.04); for (const p of this.p) p.add(t1) }
+    for (let k = 0; k < 5; k++) {
+      LIENS.forEach(([a, b], i) => {
+        const d = t1.copy(this.p[b]).sub(this.p[a]), l = d.length() || 1e-4
+        d.multiplyScalar((l - LONGUEURS[i]) / l / 2); this.p[a].add(d); this.p[b].sub(d)
+      })
+    }
+    for (let i = 0; i < this.p.length; i++) {
+      const p = this.p[i], sol = hauteur(p.x, p.z) + (i === 2 ? 0.17 : 0.1)
+      if (p.y < sol) { p.y = sol; const a = this.avant[i]; a.x = melange(a.x, p.x, 0.09); a.z = melange(a.z, p.z, 0.09); a.y = p.y }
+    }
+    return mouvement / this.p.length / dt
+  }
+}
+
+// ---------------------------------------------------------------- la moto et son pilote
+export class Pilote {
+  constructor(signaler, joints) {
+    this.signaler = signaler // (nom, données) : sons, textes, réseau
+    this.joints = joints     // () => positions des articulations du pilote, pour lancer le pantin
+    this.c = V(); this.v = V(); this.q = Q(); this.w = V(); this.avant = V()
+    this.pied = V(); this.score = 0; this.nitro = 1; this.double = false
+    this.placer(0, 0, 0)
+  }
+  placer(x, z, cap) {
+    this.c.set(x, hauteur(x, z) + GARDE, z); this.v.set(0, 0, 0); this.w.set(0, 0, 0); this.q.setFromAxisAngle(Y, cap)
+    this.mode = 'roule'; this.t = 0; this.immunite = 2; this.stabilite = 1; this.turbo = 0; this.charge = 0; this.regime = 0
+    this.direction = 0; this.pose = 0; this.retour = 0; this.rail = null; this.pasDeRail = 0; this.zone = null; this.derniere = ''; this.pied.copy(this.c); this.capPied = cap; this.course = 0
+    this.debutVol()
+  }
+  debutVol() {
+    this.tours = { x: 0, y: 0, z: 0 }; this.tPose = [0, 0, 0, 0]; this.tAir = 0; this.tGrind = this.tGrind && this.mode === 'grind' ? this.tGrind : 0
+    this.depart = this.depart ?? V(); this.depart.copy(this.c); this.zoneVol = dansParc(this.c.x, this.c.z) ? 'parc' : 'montagne'
+    this.verrou = { pitch: null, yaw: null, roll: null }
+  }
+  get surMoto() { return this.mode !== 'chute' && this.mode !== 'debout' }
+
+  tomber(par = null) {
+    if (!this.surMoto) return
+    this.pantin = new Pantin(this.joints(), t3.copy(this.v).multiplyScalar(0.85).add(t2.set(0, 2.2, 0)).clone())
+    this.mode = 'chute'; this.t = 0; this.pose = 0; this.rail = null; this.tGrind = 0; this.charge = 0; this.turbo = 0; this.calme = 0
+    this.w.set((Math.sin(this.c.x * 9) * 3), Math.sin(this.c.z * 7) * 3, 4)
+    this.v.multiplyScalar(0.7)
+    this.signaler('chute', { par })
+  }
+  // Un rival nous frappe : `genre` 0 = coup de poing, 1 = coup de pied.
+  encaisser(par, genre, dx, dz) {
+    if (this.immunite > 0) return
+    if (this.mode === 'debout') { this.v.set(dx * 7, 2, dz * 7); this.t = 0; this.pantin = new Pantin(this.joints(), this.v); this.mode = 'chute'; this.calme = 0; return this.signaler('chute', { par }) }
+    if (!this.surMoto) return
+    const force = genre ? 4 : 2
+    this.v.x += dx * force; this.v.z += dz * force
+    this.stabilite -= genre ? 0.6 : 0.4
+    this.signaler('coup', { genre })
+    if (this.stabilite <= 0) this.tomber(par)
+  }
+
+  pas(dt, e, rivaux = []) {
+    this.t += dt; this.immunite = Math.max(0, this.immunite - dt); this.pasDeRail -= dt
+    if (Math.max(Math.abs(this.c.x), Math.abs(this.c.z)) > DEMI - 8) { this.placer(-58, 0, Math.PI / 2); this.signaler('texte', { gros: 'RETOUR AU PARC' }) }
+    if (this.surMoto) this.stabilite = Math.min(1, this.stabilite + dt * 0.1)
+    if (this.mode === 'chute' || this.mode === 'debout') return this.aTerre(dt, e)
+    if (this.mode === 'monte') return this.remonter(dt)
+    this.direction += (e.dir - this.direction) * (1 - Math.exp(-10 * dt))
+    if (e.nitro && this.nitro >= 1 && this.turbo <= 0) { this.nitro--; this.turbo = 2.6; this.signaler('nitro') }
+    this.turbo = Math.max(0, this.turbo - dt)
+    this.regime += ((e.gaz ? 0.55 + 0.45 * Math.min(1, this.v.length() / VMAX) : Math.min(0.6, this.v.length() / VMAX * 0.6)) - this.regime) * (1 - Math.exp(-7 * dt))
+    if (this.mode === 'grind') this.glisser(dt, e)
+    else if (this.mode === 'roule') this.rouler(dt, e)
+    else this.voler(dt, e)
+    if (this.surMoto) this.heurter(dt, rivaux)
+  }
+
+  rouler(dt, e) {
+    const { c, v, q } = this
+    normale(c.x, c.z, n, 0.55)
+    const f = this.avant.copy(Z).applyQuaternion(q); f.addScaledVector(n, -f.dot(n)).normalize()
+    let s = v.dot(f)
+    const adherence = piste(c.x, c.z) > 0.4 || dansParc(c.x, c.z) ? 8 : 5.5
+    if (this.retour > 0) { // réception en marche arrière : la moto pivote toute seule
+      const d = Math.min(this.retour, 9 * dt); this.retour -= d; f.applyAxisAngle(n, d)
+    } else {
+      const tourne = this.direction * melange(2.7, 1.15, Math.min(1, Math.abs(s) / VMAX)) * Math.min(1, Math.abs(s) / 3.5) * (e.frein && s > 6 ? 1.45 : 1) * (s < -0.5 ? -1 : 1)
+      f.applyAxisAngle(n, tourne * dt)
+      t3.copy(n).cross(f) // la gauche de la moto
+      const cote = v.dot(t3), avant = v.length()
+      v.addScaledVector(t3, -cote * (1 - Math.exp(-adherence * (e.frein && s > 6 ? 0.35 : 1) * dt)))
+      s = v.dot(f)
+      if (s > 2) v.addScaledVector(f, (avant - v.length()) * 0.75) // tourner ne casse pas la vitesse
+      const max = this.turbo > 0 ? VNITRO : VMAX, moteur = this.turbo > 0 ? 30 : 16
+      s = v.dot(f)
+      if (e.gaz && s < max) v.addScaledVector(f, e.gaz * moteur * (1 - Math.max(0, s / max) ** 2) * dt)
+      if (s > max) v.addScaledVector(f, -(s - max) * 0.9 * dt)
+      if (e.frein) v.addScaledVector(f, s > 0.6 ? -Math.min(s / dt, 21 * e.frein) * dt : s > -6 ? -8 * e.frein * dt : 0)
+      if (!e.gaz && !e.frein) { const l = v.length(); if (l > 1e-3) v.multiplyScalar(Math.max(0, l - (l < 3 ? 6.5 : 1.6) * dt) / l) }
+    }
+    if (e.saut) this.charge = Math.min(1, this.charge + dt / 0.5)
+    else if (this.charge > 0) { v.addScaledVector(n, 3.2 + 4 * this.charge); c.addScaledVector(n, 0.06); this.signaler('saut'); this.charge = 0; return this.decoller() }
+    v.y -= GRAVITE * dt
+    const vn = v.dot(n)
+    if (vn < 0) v.addScaledVector(n, -vn)
+    c.addScaledVector(v, dt)
+    // Le sol se dérobe (lèvre d'un tremplin, crête) : la moto s'envole.
+    normale(c.x, c.z, n, 0.55)
+    const ecart = (c.y - hauteur(c.x, c.z)) * n.y - GARDE, fuite = v.dot(n)
+    if (fuite < -11 && n.y < 0.55) return this.tomber()
+    if (ecart > 0.02 && (fuite > 1.1 || ecart > 0.16)) return this.decoller()
+    c.addScaledVector(n, -ecart)
+    if (Math.abs(fuite) < 1.1 || fuite < 0) v.addScaledVector(n, -fuite)
+    f.addScaledVector(n, -f.dot(n)).normalize()
+    // Le corps suit le cap tout de suite et la pente un peu plus doucement.
+    t3.copy(Y).applyQuaternion(q).lerp(n, 1 - Math.exp(-15 * dt)).normalize()
+    base(f, t3, q)
+    this.w.set(0, 0, 0)
+  }
+
+  decoller() { this.mode = 'air'; this.debutVol() }
+
+  // Une touche déjà enfoncée au décollage ne lance pas de figure : il faut la relâcher puis réappuyer.
+  axe(nom, val) {
+    if (this.verrou[nom] === null) this.verrou[nom] = Math.abs(val) > 0.3 ? Math.sign(val) : 0
+    if (this.verrou[nom] && Math.sign(val) === this.verrou[nom] && Math.abs(val) > 0.3) return 0
+    this.verrou[nom] = 0
+    return val
+  }
+
+  voler(dt, e) {
+    const { c, v, q, w } = this
+    this.tAir += dt
+    v.y -= GRAVITE * dt
+    if (this.turbo > 0) { t3.set(v.x, 0, v.z).normalize(); v.addScaledVector(t3, 9 * dt) }
+    c.addScaledVector(v, dt)
+    const pitch = this.axe('pitch', e.pitch), yaw = this.axe('yaw', e.dir), roll = this.axe('roll', e.roll)
+    const k = 1 - Math.exp(-7 * dt)
+    this.pose = this.tAir > 0.15 ? e.pose : 0
+    if (this.pose) this.tPose[this.pose] += dt
+    if (Math.abs(pitch) + Math.abs(yaw) + Math.abs(roll) > 0.15) {
+      w.x += (pitch * 6.9 - w.x) * k; w.y += (yaw * 7.4 - w.y) * k; w.z += (-roll * 7.4 - w.z) * k
+    } else {
+      // Touches lâchées : la moto se remet dans l'axe de la réception.
+      const h = Math.max(0, c.y - hauteur(c.x, c.z)), tt = Math.min(1.2, (v.y + Math.sqrt(Math.max(0, v.y * v.y + 2 * GRAVITE * h))) / GRAVITE)
+      normale(borne(c.x + v.x * tt, -DEMI, DEMI), borne(c.z + v.z * tt, -DEMI, DEMI), n, 0.8)
+      t2.copy(Z).applyQuaternion(q); t3.set(v.x, 0, v.z)
+      if (t3.length() < 2) t3.copy(t2).setY(0)
+      if (t3.dot(t2) < 0) t3.negate()
+      t3.addScaledVector(n, -t3.dot(n)).normalize()
+      base(t3.clone(), n, q1)
+      q1.premultiply(t.copy(q).invert())
+      if (q1.w < 0) q1.set(-q1.x, -q1.y, -q1.z, -q1.w)
+      const angle = 2 * Math.acos(Math.min(1, q1.w)), sin = Math.sqrt(1 - q1.w * q1.w) || 1
+      if (angle < 2.1 && sin > 1e-4) { const g = Math.min(6, angle * 5.5) / sin; t3.set(q1.x * g, q1.y * g, q1.z * g); w.lerp(t3, 1 - Math.exp(-9 * dt)) }
+      else w.multiplyScalar(Math.exp(-0.6 * dt))
+    }
+    this.tours.x += w.x * dt; this.tours.y += w.y * dt; this.tours.z += w.z * dt
+    const a = w.length() * dt
+    if (a > 1e-6) q.multiply(q1.setFromAxisAngle(t3.copy(w).normalize(), a)).normalize()
+    if (this.accrocher()) return
+    normale(c.x, c.z, n, 0.55)
+    if ((c.y - hauteur(c.x, c.z)) * n.y <= GARDE && v.dot(n) < 0) this.atterrir() // v.n > 0 : on quitte une lèvre, on ne se pose pas
+  }
+
+  atterrir() {
+    const { c, v, q } = this
+    c.y = hauteur(c.x, c.z) + GARDE / n.y
+    const impact = -v.dot(n), haut = t2.copy(Y).applyQuaternion(q).dot(n)
+    const f = this.avant.copy(Z).applyQuaternion(q); f.addScaledVector(n, -f.dot(n)).normalize()
+    t3.copy(v).addScaledVector(n, -v.dot(n))
+    const vit = t3.length(), axe = vit > 1 ? t3.dot(f) / vit : 1
+    const rate = haut < 0.57 || (this.tAir > 0.3 && vit > 7 && Math.abs(axe) < 0.55) || (this.pose && this.tAir > 0.5) || impact > 46 || (n.y < 0.5 && impact > 13)
+    if (rate) return this.tomber()
+    v.addScaledVector(n, impact)
+    if (impact > 3) this.signaler('pose', { impact })
+    if (axe < -0.5 && vit > 3) this.retour = Math.PI
+    this.compter(haut > 0.965 && Math.abs(axe) > 0.95)
+    this.mode = 'roule'; this.pose = 0
+  }
+
+  // Les points d'un saut, tombés seulement si la réception est bonne.
+  compter(propre) {
+    const tr = this.tours, noms = [], fois = (nb, nom) => (nb === 1 ? nom : nb === 2 ? `Double ${nom}` : nb === 3 ? `Triple ${nom}` : `${nom} ×${nb}`)
+    const complet = (a) => Math.floor((Math.abs(a) + 1.3) / TAU), demi = Math.floor((Math.abs(tr.y) + 0.8) / Math.PI)
+    let pts = 0
+    const saltos = complet(tr.x), tonneaux = complet(tr.z)
+    if (saltos) { noms.push(fois(saltos, tr.x < 0 ? 'Backflip' : 'Frontflip')); pts += (tr.x < 0 ? 500 : 600) * saltos * (1 + 0.25 * (saltos - 1)) }
+    if (demi) { noms.push(`Vrille ${demi * 180}`); pts += 210 * demi * (1 + 0.1 * (demi - 1)) }
+    if (tonneaux) { noms.push(fois(tonneaux, 'Tonneau')); pts += 550 * tonneaux * (1 + 0.25 * (tonneaux - 1)) }
+    for (let i = 1; i < 4; i++) if (this.tPose[i] > 0.25) { noms.push(POSES[i]); pts += 380 * this.tPose[i] }
+    if (this.tGrind > 0.2) { noms.push('Grind'); pts += 260 * this.tGrind }
+    const figures = noms.length
+    if (this.tAir > 1.2) { pts += 110 * (this.tAir - 0.8); if (!figures) noms.push('Grand saut') }
+    const dist = Math.hypot(this.c.x - this.depart.x, this.c.z - this.depart.z)
+    if (dist > 60) { noms.push(`${Math.round(dist)} m`); pts += dist * 4 }
+    this.tGrind = 0
+    if (pts < 60) return
+    const bonus = []
+    if (figures > 1) { pts *= 1 + 0.25 * (figures - 1); bonus.push(`combo ×${(1 + 0.25 * (figures - 1)).toString().replace('.', ',')}`) }
+    if (figures) {
+      const cle = noms.filter((x) => !x.endsWith(' m')).join()
+      if (cle === this.derniere) { pts *= 0.6; bonus.push('déjà vu ×0,6') }
+      this.derniere = cle
+      if (this.zone && this.zone !== this.zoneVol) { pts *= 1.5; bonus.push(this.zoneVol === 'parc' ? 'montagne → parc ×1,5' : 'parc → montagne ×1,5') }
+      this.zone = this.zoneVol
+      if (propre) { pts *= 1.15; bonus.push('réception parfaite') }
+      if (this.double) { pts *= 2; this.double = false; bonus.push('objet ×2') }
+    }
+    pts = Math.round(pts / 10) * 10
+    this.score += pts
+    this.signaler('figure', { pts, noms, bonus })
+  }
+
+  // ---- rails
+  accrocher() {
+    if (this.pasDeRail > 0 || this.v.y > 2.5) return false
+    for (const r of RAILS) {
+      const [ax, ay, az] = r.a, dx = r.b[0] - ax, dy = r.b[1] - ay, dz = r.b[2] - az, L = Math.hypot(dx, dy, dz)
+      const s = ((this.c.x - ax) * dx + (this.c.z - az) * dz) / (dx * dx + dz * dz)
+      if (s < 0 || s > 1) continue
+      const ecart = Math.hypot(this.c.x - ax - dx * s, this.c.z - az - dz * s), dessus = this.c.y - GARDE - (ay + dy * s)
+      if (ecart > (r.gros ? 1.6 : 1.1) || dessus > 0.25 || dessus < -0.7) continue
+      t3.set(dx, dy, dz).divideScalar(L)
+      const vit = this.v.dot(t3)
+      if (Math.abs(vit) < 4 || t2.copy(Y).applyQuaternion(this.q).y < 0.5) continue
+      this.rail = { a: new THREE.Vector3(ax, ay, az), d: t3.clone().multiplyScalar(Math.sign(vit)), s: vit > 0 ? s * L : (1 - s) * L, L, vit: Math.max(8, Math.abs(vit)) }
+      if (vit < 0) this.rail.a.set(...r.b)
+      this.mode = 'grind'; this.pose = 0; this.signaler('grind')
+      return true
+    }
+    return false
+  }
+  glisser(dt, e) {
+    const r = this.rail
+    this.tGrind += dt; r.s += r.vit * dt
+    r.vit += ((e.gaz ? 17 : 11) - r.vit) * dt * 0.4
+    this.c.lerp(t3.copy(r.a).addScaledVector(r.d, r.s).setY(r.a.y + r.d.y * r.s + GARDE), 1 - Math.exp(-25 * dt))
+    this.v.copy(r.d).multiplyScalar(r.vit)
+    t2.copy(Z).applyQuaternion(this.q)
+    q1.copy(base(t3.copy(r.d).multiplyScalar(t2.dot(r.d) < 0 ? -1 : 1).clone(), Y, q1))
+    this.q.slerp(q1, 1 - Math.exp(-12 * dt)); this.w.set(0, 0, 0)
+    if (e.saut) this.charge = Math.min(1, this.charge + dt / 0.5)
+    const saute = !e.saut && this.charge > 0
+    if (saute || r.s >= r.L) {
+      this.v.y += saute ? 3.5 + 3.5 * this.charge : 1.5
+      this.charge = 0; this.rail = null; this.pasDeRail = 0.5
+      const tg = this.tGrind, tr = this.tours; this.decoller(); this.tGrind = tg; this.tours = tr
+    }
+  }
+
+  // ---- décor et rivaux
+  heurter(dt, rivaux) {
+    const { c, v } = this
+    const o = obstacleProche(c.x, c.y - GARDE, c.z, 0.45)
+    if (o) {
+      t3.set(c.x - o.x, 0, c.z - o.z).normalize()
+      const vn = v.dot(t3)
+      if (vn < -10) return this.tomber()
+      const d = o.rayon + 0.45 - Math.hypot(c.x - o.x, c.z - o.z)
+      c.addScaledVector(t3, d); if (vn < 0) v.addScaledVector(t3, -vn * 1.3)
+    }
+    if (this.immunite > 0) return
+    for (const r of rivaux) {
+      if (!r.surMoto || r.immunise) continue
+      t3.copy(c).sub(r.c)
+      const d = t3.length()
+      if (d > 1.35 || d < 1e-3) continue
+      t3.divideScalar(d)
+      const moi = -v.dot(t3), lui = r.v.dot(t3), choc = moi + lui
+      c.addScaledVector(t3, (1.35 - d) * 0.5)
+      if (choc <= 0) continue
+      v.addScaledVector(t3, choc * 0.7); this.signaler('choc', { choc })
+      // Le plus lent des deux prend le choc.
+      if (choc > 11 && lui > moi) return this.tomber(r.id)
+      this.stabilite -= Math.min(0.3, choc * 0.02)
+      if (this.stabilite <= 0) return this.tomber(r.id)
+    }
+  }
+
+  // ---- à terre, puis à pied jusqu'à la moto
+  motoSeule(dt) {
+    const { c, v, q, w } = this
+    v.y -= GRAVITE * dt; c.addScaledVector(v, dt)
+    normale(c.x, c.z, n, 0.55)
+    const bas = 0.34, d = (c.y - hauteur(c.x, c.z)) * n.y - bas
+    if (d < 0) {
+      c.addScaledVector(n, -d)
+      const vn = v.dot(n)
+      if (vn < 0) { v.addScaledVector(n, -vn * (vn < -3 ? 1.35 : 1)); w.multiplyScalar(0.8) }
+      const l = v.length(); if (l > 0) v.multiplyScalar(Math.max(0, l - 13 * dt) / l)
+      if (l < 6) { // couchée sur le flanc
+        w.multiplyScalar(Math.exp(-6 * dt))
+        t2.copy(Z).applyQuaternion(q); t2.addScaledVector(n, -t2.dot(n)).normalize()
+        base(t2.clone(), n, q1); q1.multiply(t.setFromAxisAngle(Z, 1.35)); q.slerp(q1, 1 - Math.exp(-6 * dt))
+      }
+    }
+    const a = w.length() * dt
+    if (a > 1e-5) q.multiply(q1.setFromAxisAngle(t3.copy(w).normalize(), a)).normalize()
+  }
+  aTerre(dt, e) {
+    this.motoSeule(dt); this.regime *= Math.exp(-3 * dt)
+    if (this.mode === 'chute') {
+      const bouge = this.pantin.pas(dt)
+      this.calme = bouge < 1.6 ? this.calme + dt : 0
+      this.pied.copy(this.pantin.p[0])
+      if ((this.calme > 0.35 && this.t > 1.3) || this.t > 5) {
+        this.mode = 'debout'; this.t = 0; this.pied.y = hauteur(this.pied.x, this.pied.z)
+        this.capPied = Math.atan2(this.c.x - this.pied.x, this.c.z - this.pied.z); this.v.multiplyScalar(0.2); this.signaler('leve')
+      }
+      return
+    }
+    // debout : on court vers la moto
+    let vx = 0, vz = 0
+    if (this.t > 0.7) {
+      const av = e.gaz - e.frein, l = Math.hypot(av, e.dir)
+      if (l > 0.2) { const a = e.camera + Math.atan2(e.dir, av); vx = Math.sin(a) * 7; vz = Math.cos(a) * 7; this.capPied = a }
+    }
+    this.course += ((vx || vz ? 1 : 0) - this.course) * (1 - Math.exp(-10 * dt))
+    this.pied.x = borne(this.pied.x + vx * dt, 8 - DEMI, DEMI - 8); this.pied.z = borne(this.pied.z + vz * dt, 8 - DEMI, DEMI - 8)
+    this.pied.y = hauteur(this.pied.x, this.pied.z)
+    if (this.t > 0.7 && Math.hypot(this.pied.x - this.c.x, this.pied.z - this.c.z) < 1.5 && Math.abs(this.pied.y - this.c.y) < 3) this.releverMoto()
+  }
+  releverMoto() { this.mode = 'monte'; this.t = 0; this.v.set(0, 0, 0); this.w.set(0, 0, 0); this.signaler('monte') }
+  remonter(dt) {
+    normale(this.c.x, this.c.z, n, 0.55)
+    t2.copy(Z).applyQuaternion(this.q); t2.addScaledVector(n, -t2.dot(n)).normalize()
+    const k = 1 - Math.exp(-7 * dt)
+    this.q.slerp(base(t2.clone(), n, q1), k)
+    this.c.y += (hauteur(this.c.x, this.c.z) + GARDE / n.y - this.c.y) * k
+    if (this.t > 0.75 && !this.demarre) { this.demarre = true; this.signaler('demarre') }
+    this.regime = this.demarre ? 0.5 : 0
+    if (this.t > 1.2) { this.demarre = false; this.mode = 'roule'; this.immunite = 2; this.stabilite = 1; this.retour = 0 }
+  }
+  // Touche « moto à moi » : coincé, ou moto trop loin.
+  recuperer() {
+    if (this.mode === 'chute' || this.mode === 'monte') return
+    const p = this.mode === 'debout' ? this.pied : this.c
+    this.c.set(p.x, hauteur(p.x, p.z) + 0.4, p.z); this.rail = null; this.tGrind = 0; this.pose = 0; this.releverMoto()
+  }
+}
+const t = Q()
