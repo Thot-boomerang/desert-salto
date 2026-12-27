@@ -1,5 +1,6 @@
 // Les pilotes en peluche : fourrure (couches superposées), yeux brillants, 10 animaux.
 import * as THREE from '../vendor/three.module.js'
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js'
 
 const c = (h) => new THREE.Color(h)
 // a : pelage, b : rayures / taches, v : ventre et museau. motif : 0 uni, 1 tigré, 2 panda, 3 bouts foncés. oreilles : pointe, ronde, longue, tombante
@@ -15,7 +16,7 @@ export const ANIMAUX = [
   { a: c('#3f3846'), b: c('#3f3846'), v: c('#6a6074'), motif: 0, oreilles: 'pointe', iris: '#b7e02a' },   // chat noir
   { a: c('#f6f1ea'), b: c('#e6b9a0'), v: c('#ffffff'), motif: 3, oreilles: 'pointe', iris: '#3f9be8' }    // chat blanc
 ]
-export const COUCHES = 18
+export const COUCHES = 14
 const cache = new Map()
 // zone : 0 corps, 1 membre, 2 tête, 3 patte, 4 ventre / museau, 5 crinière, 6 queue
 function matiere(i, zone, long, couche) {
@@ -75,7 +76,7 @@ const bouche = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-0.044, -0.01
 const moustache = new THREE.CylinderGeometry(0.0004, 0.0012, 0.15, 4).rotateZ(-Math.PI / 2).translate(0.075, 0, 0)
 
 export function faireVisage(i) {
-  const A = ANIMAUX[i], g = new THREE.Group(), add = (m, x, y, z) => { m.position.set(x, y, z); g.add(m); return m }, net = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; return m }
+  const A = ANIMAUX[i], moustaches = [], g = new THREE.Group(), add = (m, x, y, z) => { m.position.set(x, y, z); g.add(m); return m }, net = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; return m }
   add(poilu(G.tete, i, 2, 0.026), 0, 0, 0); add(poilu(G.museau, i, 4, 0.012), 0, -0.062, 0.172)
   if (A.criniere) add(poilu(G.criniere, i, 5, 0.075), 0, -0.005, -0.03)
   add(net(G.nez, i === 5 || i === 4 || i === 0 || i === 1 || i === 7 ? noir : rose), 0, -0.03, 0.226); add(net(bouche, noir), 0, -0.064, 0.228)
@@ -84,8 +85,9 @@ export function faireVisage(i) {
     const e = poilu(G[A.oreilles], i, A.oreilles === 'pointe' || A.motif === 2 ? 3 : 2, 0.014), t = { pointe: [0.17, 0.165, 0.01, -0.5], ronde: [0.185, 0.15, 0, -0.6], longue: [0.085, 0.17, -0.03, -0.2], tombante: [0.2, 0.09, 0, 0.35] }[A.oreilles]
     add(e, s * t[0], t[1], t[2]); e.rotation.z = s * t[3]; e.scale.setScalar(1.35)
     if (A.oreilles !== 'tombante') { const d = net(G[A.oreilles], rose); d.scale.set(0.62, 0.72, 0.5); d.position.z = 0.021; e.add(d) }
-    for (const k of [-1, 0, 1]) { const w = add(new THREE.Mesh(moustache, new THREE.MeshBasicMaterial({ color: '#cfc3b4' })), s * 0.05, -0.06 + k * 0.011, 0.2); w.rotation.set(0, s > 0 ? -0.15 : Math.PI + 0.15, k * 0.16 * s) }
+    for (const k of [-1, 0, 1]) { moustaches.push(moustache.clone().applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, s > 0 ? -0.15 : Math.PI + 0.15, k * 0.16 * s)).setPosition(s * 0.05, -0.06 + k * 0.011, 0.2))) }
   }
-  return g
+  g.add(new THREE.Mesh(mergeGeometries(moustaches), poilBlanc)); return g
 }
+const poilBlanc = new THREE.MeshBasicMaterial({ color: '#cfc3b4' })
 export const coussinets = rose

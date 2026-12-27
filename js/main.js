@@ -1,11 +1,12 @@
 import * as THREE from '../vendor/three.module.js'
 import * as M from './monde.js'
-import { Pilote, MODES, POSES } from './physique.js'
+import { Pilote, MODES, multiplier } from './physique.js'
 import { creerDecor } from './rendu.js'
 import { Avatar, MOTOS, TETES } from './avatar.js'
 import { creerExtras } from './extras.js'
 import { creerArmes, arret, POUVOIRS } from './armes.js'
 import { icone } from './icones.js'
+import { creerEffets } from './effets.js'
 import { creerPost } from './post.js'
 import { Reseau, profilPropre } from './reseau.js'
 import { brancher, activer, lire, souris, manette, surPause } from './commandes.js'
@@ -25,13 +26,17 @@ await new Promise((r) => setTimeout(r, 30))
 const canvas = $('vue')
 let renderer
 try { renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' }) } catch (e) { $('chargeTexte').textContent = 'Ton navigateur n’arrive pas à afficher la 3D. Essaie Chrome ou Firefox à jour.'; throw e }
-let finesse = Math.min(devicePixelRatio, 1.5)
-renderer.setPixelRatio(finesse); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap
+// Niveau 0 : tout. Chaque niveau suivant allège l'image, sur les ordinateurs qui peinent.
+const NIVEAUX = [{ f: 1, ao: true, poils: 14, lisse: 4, ombres: 1 }, { f: 1, ao: false, poils: 10, lisse: 4, ombres: 1 }, { f: 0.85, ao: false, poils: 9, lisse: 2, ombres: 2 }, { f: 0.7, ao: false, poils: 8, lisse: 2, ombres: 3 }, { f: 0.55, ao: false, poils: 5, lisse: 0, ombres: 6 }]
+let niveau = 0, nImage = 0
+ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.15, 4000)
 const post = creerPost(renderer, scene, camera)
-const taille = () => { renderer.setSize(innerWidth, innerHeight, false); post.taille(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
+// Jamais plus de points qu'un écran 1080p : au-delà ça coûte cher et ça ne se voit pas.
+const taille = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(2.2e6 / (innerWidth * innerHeight))) * NIVEAUX[niveau].f); renderer.setSize(innerWidth, innerHeight, false); post.taille(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
 addEventListener('resize', taille); taille()
-decor = creerDecor(scene, renderer); const extras = creerExtras(scene, decor), armes = creerArmes(scene, decor); brancher(canvas)
+decor = creerDecor(scene, renderer); const extras = creerExtras(scene, decor), armes = creerArmes(scene, decor), effets = creerEffets(scene, decor); brancher(canvas)
+const figer = (o) => { if (o.mobile) return; o.updateMatrix(); o.matrixAutoUpdate = false; o.children.forEach(figer) }; figer(scene); scene.updateMatrixWorld(true) // le décor ne bouge pas : inutile de recalculer sa place
 avatar = new Avatar(scene, { ...profil, nom: profil.nom || 'Toi' })
 moi = new Pilote(signaler, () => avatar.J)
 const POSE_MENU = { x: -56, z: 8, cap: 2.3 }
@@ -39,22 +44,24 @@ moi.placer(POSE_MENU.x, POSE_MENU.z, POSE_MENU.cap)
 const vue = { c: moi.c.clone(), q: moi.q.clone(), ac: moi.c.clone(), aq: moi.q.clone() }
 
 // ---------------------------------------------------------------- textes et sons
+let reussies = 0 // tant qu'on débute, les touches des figures s'affichent pendant les sauts
 function rejouer(el) { el.classList.remove('vu'); void el.offsetWidth; el.classList.add('vu') }
 function annoncer(t) { $('annonce').textContent = t; rejouer($('annonce')) }
 function montrerFigure(haut, gros, bas = '', rate = false) { const f = $('figure'); f.classList.remove('furie'); f.children[0].textContent = haut; f.children[1].textContent = gros; f.children[2].textContent = bas; f.classList.toggle('rate', rate); rejouer(f) }
 const pts = (n) => n.toLocaleString('fr-FR')
 function signaler(nom, d = {}) {
   if (nom === 'texte') return montrerFigure('', d.gros)
-  if (nom === 'figure') { montrerFigure(d.noms.join(' + '), `+${pts(d.pts)}`, d.bonus.join(' · ')); $('figure').classList.toggle('furie', d.furie); return jouer('figure', Math.min(1, d.pts / 2500)) }
+  if (nom === 'figure') { reussies++; montrerFigure(d.noms.join(' + '), `+${pts(d.pts)}`, d.bonus.join(' · ')); $('figure').classList.toggle('furie', d.furie); return jouer('figure', Math.min(1, d.pts / 2500)) }
   if (nom === 'furie') { montrerFigure('Furie !', d.nom); $('figure').classList.add('furie'); secousse = 0.4; return jouer('furie') }
   if (nom === 'pleine') { montrerFigure('Jauge pleine', 'Furie prête'); return jouer('pleine') }
   if (nom === 'chute') {
     const par = d.par && autres.get(d.par)
     montrerFigure(d.voiture ? 'Une voiture t’a renversé' : par ? `${par.profil.nom} t’a fait tomber` : '', 'À terre !', '', true); jouer('chute'); secousse = 0.5
     if (phase === 'jeu') reseau?.envoyer({ k: 'tombe', par: d.par ?? '', i_: reseau.id })
+    effets.poils(moi.c, moi.v, profil.tete, 18); effets.sang(moi.c, moi.v, 5)
     return poussiere(moi.c, 24, 5)
   }
-  if (nom === 'pose') { secousse = Math.max(secousse, Math.min(0.35, d.impact * 0.012)); vue.impact = d.impact; poussiere(moi.c, Math.min(26, d.impact * 1.4), 3); return jouer('pose', Math.min(1, d.impact / 18)) }
+  if (nom === 'pose') { secousse = Math.max(secousse, Math.min(0.2, d.impact * 0.006)); cam.creux = Math.min(0.45, d.impact * 0.022); vue.impact = d.impact; poussiere(moi.c, Math.min(26, d.impact * 1.4), 3); return jouer('pose', Math.min(1, d.impact / 18)) }
   if (nom === 'bouclier') { montrerFigure('', 'Bouclier brisé'); secousse = 0.3; return jouer('bouclier') }
   if (nom === 'choc' || nom === 'coup') secousse = 0.25
   jouer(nom)
@@ -69,7 +76,7 @@ const arme = { type: '', balles: 0, attente: 0, relacher: false, reserve: '' }
 let tirage = null // la case qui défile : { t, pas, final }
 function banniere(type) {
   const p = POUVOIRS[type], pad = manette.utilisee, e = $('pouvoir')
-  const effet = type === 'nitro' ? `${pad ? 'B / Rond' : 'Maj'} pour accélérer à fond` : type === 'x2' ? 'Ta prochaine figure rapporte le double' : p.effet.replace('@', pad ? 'X / Carré' : 'clic gauche')
+  const effet = type === 'nitro' ? `${pad ? 'Rond ○' : 'Maj'} pour accélérer à fond` : type === 'x2' ? 'Ta prochaine figure rapporte le double' : p.effet.replace('@', pad ? 'Carré □' : 'clic gauche')
   e.style.setProperty('--c', p.couleur); e.children[0].textContent = p.nom; e.children[1].textContent = effet[0].toUpperCase() + effet.slice(1); rejouer(e); secousse = Math.max(secousse, 0.15)
 }
 function donner(type) {
@@ -151,23 +158,30 @@ function majJoueurs() {
 }
 const T = (await navigator.keyboard?.getLayoutMap?.().catch(() => null)) ?? new Map([['KeyW', 'z'], ['KeyA', 'q'], ['KeyQ', 'a']])
 const k = (c) => (T.get(c) ?? c.slice(3)).toUpperCase()
-const GESTES = [
-  ['En roulant'],
-  ['Gaz, frein', `${k('KeyW')} ${k('KeyS')}`, 'R2, L2'], ['Tourner', `${k('KeyA')} ${k('KeyD')}`, 'Stick gauche'], ['Sauter (maintenir pour charger)', 'Espace', 'A / Croix'], ['Nitro', 'Maj', 'B / Rond'],
-  ['Coup de poing, coup de pied', 'Clic gauche, clic droit', 'X / Carré, Y / Triangle', '250 si l’autre tombe'], ['Utiliser le pouvoir ramassé', 'Clic gauche', 'X / Carré, au sol', '250 si l’autre tombe'], ['Ramener la moto', k('KeyT'), 'Select / Share'], ['Caméra', 'Souris', 'Stick droit'],
-  ['En l’air'],
-  ['Salto arrière, salto avant', `${k('KeyS')}, ${k('KeyW')}`, 'Stick bas, stick haut', '500, 600'], ['Se pencher sur le côté', `${k('KeyA')} ${k('KeyD')}`, 'Stick gauche ou droite', '170 / s'],
-  ['Vrille à gauche, à droite', `${k('KeyQ')}, ${k('KeyE')}`, 'L1, R1', '420 le tour'], ['Tonneau à gauche, à droite', 'Clic gauche, clic droit', 'L2, R2', '550'],
-  ['Superman, sans les mains, can-can', `${k('KeyR')}, ${k('KeyF')}, ${k('KeyC')}`, 'X, Y, B', '360 à 420 / s'], ['Risqué : poirier, surf, sieste', `${k('KeyV')}, ${k('KeyG')}, ${k('KeyB')}`, 'Croix haut, gauche, droite', '700 à 850 / s'],
-  ['Furie (jauge pleine), avec ou sans direction', 'Espace', 'A / Croix', '5 000']
+const GESTES = [ // geste, clavier-souris, manette PlayStation, ce que ça rapporte
+  ['Rouler'],
+  ['Gaz, frein', `${k('KeyW')} ${k('KeyS')}`, 'R2, L2'], ['Tourner', `${k('KeyA')} ${k('KeyD')}`, 'Stick gauche'], ['Sauter (maintiens pour aller plus haut)', 'Espace', 'Croix ✕'], ['Nitro', 'Maj', 'Rond ○'],
+  ['Frapper, ou utiliser le pouvoir ramassé', 'Clic gauche', 'Carré □', '250 si l’autre tombe'], ['Ramener la moto', k('KeyT'), 'Share / Create'],
+  ['Figures, en l’air'],
+  ['Salto arrière, salto avant', `${k('KeyS')}, ${k('KeyW')}`, 'Stick ↓, ↑', '500, 600'], ['Vrille', `${k('KeyA')}, ${k('KeyD')}`, 'Stick ←, →', '420 le tour'], ['Tonneau', k('KeyQ'), 'L1', '550'],
+  ['Figure de style : une autre à chaque appui', k('KeyE'), 'R1', '360 à 850 / s'], ['Furie, quand la jauge est pleine', 'Espace', 'Croix ✕', '5 000']
 ]
-$('aide').innerHTML = '<table></table><p>Lâche tout avant d’atterrir : la moto se remet droite. Mal posé, tu tombes et tu perds la figure. Alterner parc et montagnes rapporte ×1,5.</p>'
-for (const [nom, clavier, pad, pts] of GESTES) {
-  const r = $('touches').insertRow(); if (!clavier) { r.className = 'titre'; const c = r.insertCell(); c.colSpan = 4; c.textContent = nom; continue }
-  for (const t of [nom, clavier, pad, pts ?? '']) r.insertCell().textContent = t
-  const q = $('aide').firstChild.insertRow(); q.insertCell().textContent = clavier; q.insertCell().textContent = nom
+let appareil = '' // 'pc' ou 'pad' : ce que montrent les tableaux de touches
+function montrerTouches(quoi) {
+  if (quoi === appareil) return; appareil = quoi
+  $('touches').replaceChildren(); $('aideTouches').replaceChildren()
+  for (const [nom, clavier, pad, pts] of GESTES) {
+    const touche = quoi === 'pad' ? pad : clavier
+    for (const id of ['touches', 'aideTouches']) {
+      const r = $(id).insertRow(); if (!clavier) { r.className = 'titre'; const c = r.insertCell(); c.colSpan = 3; c.textContent = nom; continue }
+      for (const t of id === 'touches' ? [nom, touche, pts ?? ''] : [touche, nom]) r.insertCell().textContent = t
+    }
+  }
+  document.querySelectorAll('[data-appareil]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.appareil === quoi))
 }
-function pause(oui) { if (phase !== 'jeu') return; $('pause').hidden = !oui; if (oui) { document.exitPointerLock?.(); $('reprendre').focus() } else { document.activeElement?.blur(); canvas.requestPointerLock?.()?.catch?.(() => {}) } }
+document.querySelectorAll('[data-appareil]').forEach((b) => { b.onclick = () => montrerTouches(b.dataset.appareil) }); montrerTouches('pc')
+addEventListener('gamepadconnected', () => montrerTouches('pad'))
+function pause(oui) { if (phase !== 'jeu') return; $('pause').hidden = !oui; if (oui) { montrerTouches(manette.utilisee ? 'pad' : 'pc'); document.exitPointerLock?.(); $('reprendre').focus() } else { document.activeElement?.blur(); canvas.requestPointerLock?.()?.catch?.(() => {}) } }
 surPause(() => pause(true)); $('reprendre').onclick = () => pause(false); $('quitter').onclick = () => { reseau.fini = true; location.href = location.pathname }
 $('muet').onclick = () => { $('muet').textContent = couper() ? 'Remettre le son' : 'Couper le son' }
 
@@ -175,8 +189,9 @@ $('muet').onclick = () => { $('muet').textContent = couper() ? 'Remettre le son'
 function commencer(decompte, duree) {
   phase = 'jeu'; depart = performance.now() + decompte * 1000; fin = depart + duree * 1000; dernierBip = 4
   const d = M.DEPARTS[(reseau.joueurs.find((j) => j.id === reseau.id)?.numero ?? 1) - 1]
-  moi.score = 0; moi.nitro = 1; tours = M.OBJETS.map(() => 0); lieux = [...M.OBJETS]; tirage = null; arme.reserve = ''; moi.double = false; moi.placer(d.x, d.z, d.cap); moi.derniere = ''; vue.ac.copy(moi.c); vue.aq.copy(moi.q); cam.yaw = d.cap; cam.ox = cam.oy = 0
+  moi.score = 0; moi.nitro = 1; tours = M.OBJETS.map(() => 0); lieux = [...M.OBJETS]; tirage = null; arme.reserve = ''; moi.double = false; moi.placer(d.x, d.z, d.cap); moi.derniere = ''; Object.assign(verrou, { cible: null, t: 0 }); effets.effacer(); vue.ac.copy(moi.c); vue.aq.copy(moi.q); cam.yaw = d.cap; cam.ox = cam.oy = 0
   for (const a of autres.values()) a.score = 0
+  $('verrou').hidden = $('alerte').hidden = true
   objetsPris.clear(); arme.balles = 0; armes.vider(); $('pouvoir').classList.remove('vu'); armes.objets.forEach((o, i) => armes.remettre(i, lieux[i]))
   $('menu').hidden = true; $('aide').hidden = $('pause').hidden = true; moi.mana = 0; moi.temps = tempsRoute(); extras.remettre(); $('hud').hidden = false; $('figure').classList.remove('vu'); document.activeElement?.blur(); activer(true); canvas.requestPointerLock?.()?.catch?.(() => {})
 }
@@ -194,7 +209,8 @@ function recevoir(m, de) {
     a.tampon.splice(i, 0, m); if (a.tampon.length > 30) a.tampon.shift()
   }
   if (m.k === 'tir') tirRecu(m, a, de)
-  if (m.k === 'coup') { if (m.g < 2) a.avatar.frapper(m.g, m.c); if (m.a === reseau.id && phase === 'jeu') { moi.encaisser(de, m.g, m.d[0], m.d[1]); jouer('coup') } }
+  if (m.k === 'coup') { if (m.g < 2) { a.avatar.frapper(m.g, m.c); if (m.a) touffe(m.a, 4) } if (m.a === reseau.id && phase === 'jeu') { moi.encaisser(de, m.g, m.d[0], m.d[1]); jouer('coup') } }
+  if (m.k === 'tombe' && phase === 'jeu') { effets.poils(a.c, a.v, a.profil.tete, 18); effets.sang(a.c, a.v, 5) }
   if (m.k === 'tombe' && m.par === reseau.id && phase === 'jeu') { moi.score += POINTS_COUP; montrerFigure(`${a.profil.nom} est à terre`, `+${POINTS_COUP}`); jouer('figure', 0.4) }
   if (m.k === 'objet') prendre(m.n, a.v, m.g)
   if (phase !== 'jeu') return
@@ -219,15 +235,19 @@ function casser(i, v) { // cassé par nous : des points, et les autres le voient
   if (G.explose) souffleSur(V(c.x, c.y + 0.6, c.z), 5)
   return G
 }
-let attenteCoup = 0
+let attenteCoup = 0, nCoup = 0 // poing puis pied, à tour de rôle
+function touffe(id, nb) { // quelques poils arrachés à celui qui prend un coup, et parfois une goutte
+  const a = autres.get(id), p = id === reseau.id ? (moi.surMoto ? moi.c : moi.pied) : a?.avatar.racine.visible && corpsDe(a); if (!p) return
+  effets.poils(p, a?.v ?? moi.v, a ? a.profil.tete : profil.tete, nb); if (Math.random() < 0.4) effets.sang(p, a?.v ?? moi.v, 1)
+}
 function frapper(genre) {
   if (attenteCoup > 0 || !moi.surMoto || moi.mode === 'monte') return
-  attenteCoup = genre ? 0.9 : 0.5
+  attenteCoup = genre ? 0.7 : 0.5; nCoup++
   let cible = null, dmin = genre ? 3.7 : 3
   for (const a of autres.values()) { if (!a.avatar.racine.visible) continue; const d = (a.surMoto ? a.c : a.pied).distanceTo(moi.c); if (d < dmin) { dmin = d; cible = a } }
   const vers = cible ? V().copy(cible.surMoto ? cible.c : cible.pied).sub(moi.c).setY(0).normalize() : V()
   const cote = cible ? (vers.dot(V(1, 0, 0).applyQuaternion(moi.q)) >= 0 ? 1 : -1) : (moi.direction || 1) >= 0 ? 1 : -1
-  avatar.frapper(genre, cote); jouer(cible ? 'coup' : 'vent')
+  avatar.frapper(genre, cote); jouer(cible ? 'coup' : 'vent'); if (cible) touffe(cible.id, 4)
   reseau.envoyer({ k: 'coup', a: cible?.id ?? '', g: genre, d: [vers.x, vers.z], c: cote, i_: reseau.id })
 }
 
@@ -242,6 +262,28 @@ function viser() { // le centre du viseur, ou le rival le plus proche de la lign
   }
   return { de, dir, cible }
 }
+// ---- lance-roquettes : la mire se resserre sur un rival gardé près du viseur, puis se verrouille
+const verrou = { cible: null, t: 0, vue: 0 }
+function verrouiller(dt, actif) {
+  const e = $('verrou'); if (!actif) { verrou.cible = null; verrou.t = 0; e.hidden = true; return }
+  const dir = V(0, 0.4, 0.5).unproject(camera).sub(camera.position).normalize(), v = verrou, ecart = (a) => { const l = V().copy(corpsDe(a)).sub(camera.position), d = l.length(); return a.avatar.racine.visible && !a.immunise && a.mode !== 'chute' && d < 170 ? l.divideScalar(d).dot(dir) : -1 }
+  const libre = (a) => { const de = armes.bouche(avatar.moto), c = corpsDe(a), d = de.distanceTo(c); return arret(de, V().copy(c).sub(de).normalize(), d).distanceTo(de) > d - 2 }
+  if ((v.vue -= dt) <= 0) { // le relief ne se vérifie que huit fois par seconde
+    v.vue = 0.12; let mieux = v.cible && ecart(v.cible) > 0.88 && libre(v.cible) ? v.cible : null
+    if (!mieux) { let m = 0.92; for (const a of autres.values()) { const x = ecart(a); if (x > m && libre(a)) { m = x; mieux = a } } }
+    if (mieux !== v.cible) { v.cible = mieux; v.t = 0 }
+  }
+  const avant = v.t; v.t = v.cible ? Math.min(1, v.t + dt / 0.9) : 0
+  if (v.cible && Math.floor(v.t * 5) > Math.floor(avant * 5)) jouer(v.t >= 1 ? 'verrou' : 'vise')
+  e.hidden = !v.cible; if (!v.cible) return
+  const p = V().copy(corpsDe(v.cible)).project(camera), t = M.melange(170, 64, v.t); e.style.transform = `translate(${((p.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - p.y) / 2 * innerHeight).toFixed(1)}px)`; e.style.setProperty('--t', `${t.toFixed(0)}px`); e.classList.toggle('pris', v.t >= 1); e.lastElementChild.textContent = v.t >= 1 ? 'Verrouillé' : v.cible.profil.nom
+}
+let prochainBip = 0
+function alerter(dt) { // un missile nous suit : flèche vers lui et bips de plus en plus rapides
+  const r = armes.menace(reseau.id), e = $('alerte'); e.hidden = !r; if (!r) return
+  const p = moi.surMoto ? moi.c : moi.pied, a = Math.atan2(r.p.x - p.x, r.p.z - p.z) - cam.yaw - cam.ox; e.firstElementChild.style.transform = `rotate(${(-a).toFixed(2)}rad)`; e.lastElementChild.textContent = r.d < 26 ? 'Écarte-toi !' : `Missile à ${Math.round(r.d)} m`
+  if ((prochainBip -= dt) <= 0) { prochainBip = M.borne(r.d / 130, 0.07, 0.5); jouer('alerte') }
+}
 function lancerFusee(de, d, g, cible = '') { armes.roquette(reseau.id, de, d, g, cible); jouer('fusee'); secousse = Math.max(secousse, 0.25); reseau.envoyer({ k: 'tir', a: cible, g, p: de.toArray(), v: d.toArray(), i_: reseau.id }) }
 const avantMoto = () => V(0, 0, 1).applyQuaternion(moi.q)
 const POUVOIR = { // renvoie faux si ce n'est pas possible maintenant : le pouvoir est gardé
@@ -250,10 +292,13 @@ const POUVOIR = { // renvoie faux si ce n'est pas possible maintenant : le pouvo
     vers.add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(long * 0.008))
     M.CAISSES.forEach((c, i) => { const q = V(c.x, c.y + c.t * 0.5, c.z).sub(v.de), k = q.dot(l); if (k > 0 && k < Math.min(pres, long) && q.addScaledVector(l, -k).length() < 0.7 && extras.entiere(i)) { pres = k; casse = i } })
     if (casse >= 0) { vers.copy(v.de).addScaledVector(l, pres); v.cible = null; casser(casse, V().copy(l).multiplyScalar(7)) }
-    armes.balle('moi', v.de, vers, v.cible); jouer('tir'); secousse = Math.max(secousse, 0.06)
+    armes.balle('moi', v.de, vers, v.cible); if (v.cible) touffe(v.cible.id, 2); jouer('tir'); secousse = Math.max(secousse, 0.06)
     reseau.envoyer({ k: 'tir', a: v.cible?.id ?? '', g: 0, p: v.de.toArray().map(r2), v: vers.toArray().map(r2), i_: reseau.id })
   },
-  roquette(v) { const vers = v.cible ? corpsDe(v.cible).clone().addScaledVector(v.cible.v, v.de.distanceTo(v.cible.c) / 65) : arret(camera.position.clone().addScaledVector(v.dir, 8), v.dir); lancerFusee(v.de, vers.sub(v.de).normalize(), 1) },
+  roquette(v) { // verrouillée, elle suit sa cible ; sinon elle file droit vers le viseur
+    const c = verrou.t >= 1 ? verrou.cible : null, vers = c ? corpsDe(c).clone() : arret(camera.position.clone().addScaledVector(v.dir, 8), v.dir)
+    lancerFusee(v.de, vers.sub(v.de).normalize(), 1, c?.id); Object.assign(verrou, { cible: null, t: 0 })
+  },
   bombe(v) { const d = V().copy(v.dir).setY(0).normalize().multiplyScalar(v.cible ? M.borne(Math.sqrt(16 * v.de.distanceTo(v.cible.c)), 9, 30) : 19).addScaledVector(V().copy(moi.v).setY(0), 0.7); d.y = (v.cible ? M.borne(v.de.distanceTo(v.cible.c) * 0.42, 4, 13) : 8) + Math.max(0, moi.v.y * 0.5); lancerFusee(v.de, d, 4) },
   chercheuse(v) { const c = rivaux().sort((x, y) => x.c.distanceTo(moi.c) - y.c.distanceTo(moi.c))[0]; if (!c) return false; lancerFusee(v.de, avantMoto(), 2, c.id) },
   premier(v) { const c = rivaux().sort((x, y) => y.score - x.score)[0]; if (!c) return false; lancerFusee(v.de, avantMoto().add(V(0, 1, 0)).normalize(), 3, c.id) },
@@ -274,8 +319,8 @@ function utiliser(v) {
 }
 function tirRecu(m, a, de) {
   const p = V(...m.p), v = V(...m.v); if (phase !== 'jeu' || !a.avatar.racine.visible) return
-  if (m.g) { if (v.lengthSq() < 0.5) return; if (m.g !== 4) v.normalize(); else v.clampLength(0, 60); if (m.a === reseau.id) montrerFigure('Attention', 'Missile sur toi !', '', true); armes.roquette(de, p, v, m.g, m.a); return jouer('fusee', loin(p)) }
-  armes.balle(de, p, v, m.a); jouer('tir', loin(p))
+  if (m.g) { if (v.lengthSq() < 0.5) return; if (m.g !== 4) v.normalize(); else v.clampLength(0, 60); armes.roquette(de, p, v, m.g, m.a); return jouer('fusee', loin(p)) }
+  armes.balle(de, p, v, m.a); if (m.a) touffe(m.a, 2); jouer('tir', loin(p))
   if (m.a === reseau.id) { const d = v.sub(p).setY(0).normalize(); moi.encaisser(de, 2, d.x, d.z) }
 }
 function souffleSur(p, portee) { // notre explosion renverse les rivaux proches
@@ -321,7 +366,7 @@ function majAutre(a, dt) {
 }
 
 // ---------------------------------------------------------------- caméra
-const cam = { yaw: 0, ox: 0, oy: 0, c: moi.c.clone(), d: 5.4, angle: 0 }
+const cam = { creux: 0, roulis: 0, yaw: 0, ox: 0, oy: 0, c: moi.c.clone(), d: 5.4, angle: 0 }
 let secousse = 0
 function majCamera(dt) {
   if (phase !== 'jeu') { // menu : la moto tourne lentement à droite du panneau
@@ -344,12 +389,13 @@ function majCamera(dt) {
   cam.c.x = cible.x; cam.c.z = cible.z; cam.c.y += (cible.y - cam.c.y) * (1 - Math.exp(-16 * dt))
   const dv = aPied ? 5 : 5.2 + Math.min(2.2, vh * 0.045) + (moi.mode === 'air' ? 1.1 : 0); cam.d += (dv - cam.d) * (1 - Math.exp(-3 * dt))
   const yaw = cam.yaw + cam.ox, haut = 0.24 + cam.oy, p = camera.position
-  p.set(cam.c.x - Math.sin(yaw) * Math.cos(haut) * cam.d, cam.c.y + 0.75 + Math.sin(haut) * cam.d, cam.c.z - Math.cos(yaw) * Math.cos(haut) * cam.d)
+  cam.creux *= Math.exp(-6 * dt); p.set(cam.c.x - Math.sin(yaw) * Math.cos(haut) * cam.d, cam.c.y + 0.75 - cam.creux + Math.sin(haut) * cam.d, cam.c.z - Math.cos(yaw) * Math.cos(haut) * cam.d)
   // Un relief entre la caméra et le pilote : elle passe par-dessus.
   for (let i = 1; i <= 5; i++) { const s = i / 5, y = M.hauteur(M.melange(cam.c.x, p.x, s), M.melange(cam.c.z, p.z, s)) + 0.55; p.y = Math.max(p.y, cam.c.y + (y - cam.c.y) / s * (s === 1 ? 1 : 0.9)) }
   secousse *= Math.exp(-6 * dt)
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) p.add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(secousse * 0.7))
-  camera.lookAt(cam.c.x, cam.c.y + 0.7, cam.c.z)
+  camera.lookAt(cam.c.x, cam.c.y + 0.7 - cam.creux * 0.4, cam.c.z)
+  cam.roulis += ((moi.mode === 'roule' ? moi.direction * Math.min(1, vh / 25) * 0.055 : 0) - cam.roulis) * (1 - Math.exp(-4 * dt)); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) camera.rotateZ(cam.roulis)
   const fov = 62 + Math.min(16, vh * 0.32) + (moi.turbo > 0 ? 8 : 0); camera.fov += (fov - camera.fov) * (1 - Math.exp(-4 * dt)); camera.updateProjectionMatrix()
 }
 
@@ -362,7 +408,7 @@ const fondCarte = document.createElement('canvas'); fondCarte.width = fondCarte.
 }
 let prochainHud = 0
 function majHud(t) {
-  if (t < prochainHud) return; prochainHud = t + 80
+  if (t < prochainHud) return; prochainHud = t + 90
   const reste = Math.max(0, Math.min(fin - t, fin - depart)) / 1000, s = Math.ceil(reste)
   $('chrono').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('chrono').classList.toggle('presse', s <= 20)
   $('vitesse').textContent = Math.round((moi.surMoto ? moi.v.length() : 0) * 3.6);
@@ -370,10 +416,14 @@ function majHud(t) {
   const cle = tirage ? '?' : `${arme.balles ? arme.type : ''}${arme.reserve}` // on ne redessine la case que si elle change
   if (cle !== $('cases').dataset.cle) { $('cases').dataset.cle = cle; $('case').classList.toggle('defile', !!tirage); if (!tirage) $('case').innerHTML = arme.balles ? icone(arme.type) : ''; $('case').style.setProperty('--c', arme.balles && !tirage ? POUVOIRS[arme.type].couleur : '#fff'); $('reserve').innerHTML = arme.reserve ? icone(arme.reserve) : '' }
   $('reste').textContent = !tirage && arme.balles > 1 ? arme.balles : ''
-  const plein = moi.mana >= 1; $('furie').style.setProperty('--v', moi.mana); $('furie').classList.toggle('pleine', plein); $('furie').lastElementChild.textContent = plein ? `En l’air : ${manette.utilisee ? 'A / Croix' : 'Espace'}` : ''
+  const plein = moi.mana >= 1; $('furie').style.setProperty('--v', moi.mana); $('furie').classList.toggle('pleine', plein); $('furie').lastElementChild.textContent = plein ? `En l’air : ${manette.utilisee ? 'Croix ✕' : 'Espace'}` : ''
   const l = [{ ...profil, score: moi.score, moi: true }, ...[...autres.values()].map((a) => ({ ...a.profil, score: a.score }))].sort((a, b) => b.score - a.score)
-  $('scores').replaceChildren(...l.map((j) => { const li = ligne(j, pts(j.score), 'b'); if (j.moi) li.className = 'moi'; return li }))
-  $('conseil').textContent = moi.mode === 'debout' && moi.t > 0.6 ? `Cours jusqu’à ta moto (ou ${manette.utilisee ? 'Select' : k('KeyT')} pour la ramener)` : ''
+  // Le combo en cours : figures du saut, multiplicateur, et le temps qu'il reste pour l'enchaîner.
+  const vol = moi.mode === 'air' || moi.mode === 'grind', b = vol ? moi.bilan() : null, total = b?.total ?? moi.chaine, m = multiplier(total)
+  $('combo').classList.toggle('vu', total > 0); $('combo').style.setProperty('--v', vol ? 1 : moi.tChaine / 3.5); $('combo').classList.toggle('chaud', m >= 3)
+  $('combo').children[0].textContent = `×${String(m).replace('.', ',')}`; $('combo').children[1].textContent = b?.noms.length ? b.noms.join(' + ') : total ? `${total} figure${total > 1 ? 's' : ''} : enchaîne !` : ''
+  const cleS = l.map((j) => j.nom + j.score).join(); if (cleS !== $('scores').dataset.cle) { $('scores').dataset.cle = cleS; $('scores').replaceChildren(...l.map((j) => { const li = ligne(j, pts(j.score), 'b'); if (j.moi) li.className = 'moi'; return li })) }
+  $('conseil').textContent = moi.mode === 'debout' && moi.t > 0.6 ? `Cours jusqu’à ta moto (ou ${manette.utilisee ? 'Share' : k('KeyT')} pour la ramener)` : moi.mode === 'air' && moi.tAir > 0.25 && reussies < 6 ? (manette.utilisee ? 'Stick ↑ ↓ salto   ← → vrille   R1 style   L1 tonneau' : `${k('KeyS')} ${k('KeyW')} salto   ${k('KeyA')} ${k('KeyD')} vrille   ${k('KeyE')} style   ${k('KeyQ')} tonneau`) : ''
   const c = $('carte').getContext('2d'), R = 95, e = 0.36 // px par mètre
   c.save(); c.clearRect(0, 0, 190, 190); c.beginPath(); c.arc(R, R, R, 0, 7); c.clip(); c.fillStyle = '#8a5a38'; c.fillRect(0, 0, 190, 190); c.translate(R, R); c.rotate(cam.yaw + cam.ox + Math.PI)
   const p = moi.surMoto ? moi.c : moi.pied
@@ -387,35 +437,47 @@ function majHud(t) {
 }
 
 // ---------------------------------------------------------------- effets
+{ // taches d'encre : dessinées une fois
+  const c = document.createElement('canvas'); c.width = 960; c.height = 540; const x = c.getContext('2d'), r = M.alea(12); x.fillStyle = '#120a1e'
+  for (let i = 0; i < 15; i++) {
+    const X = 60 + r() * 840, Y = 40 + r() * 400, R = 26 + r() * 62, f = r() * 6; x.beginPath(); for (let a = 0; a < 6.283; a += 0.05) { const q = R * (1 + 0.18 * Math.sin(a * 5 + f) + 0.12 * Math.sin(a * 11 + f * 3)); x.lineTo(X + Math.cos(a) * q, Y + Math.sin(a) * q) } x.fill()
+    for (let j = 0; j < 7; j++) { const a = r() * 6.28, d = R * (1.3 + r() * 0.9); x.beginPath(); x.arc(X + Math.cos(a) * d, Y + Math.sin(a) * d, 3 + r() * 10, 0, 7); x.fill() }
+    x.beginPath(); x.roundRect(X - 6, Y, 12, R + 40 + r() * 90, 6); x.fill()
+  }
+  $('encre').style.backgroundImage = `url(${c.toDataURL()})`
+}
 let resteP = 0
 function traces(dt, p) { // poussière sous les roues, flammes de nitro, étincelles de grind
   const vh = p.v.length(), ar = V(0, 0, -0.75).applyQuaternion(p.q).add(p.c)
-  if (p.mode === 'roule' && vh > 5 && Math.random() < dt * Math.min(75, vh * 2.6) * (M.dansParc(p.c.x, p.c.z) ? 0.25 : 1)) decor.souffler(ar.x + (Math.random() - 0.5) * 0.3, M.hauteur(ar.x, ar.z) + 0.15, ar.z + (Math.random() - 0.5) * 0.3, p.v.x * 0.18 + Math.random() - 0.5, 0.7 + Math.random() * 1.4, p.v.z * 0.18 + Math.random() - 0.5, M.dansParc(p.c.x, p.c.z) ? 'beton' : 'poussiere', 0.45 + Math.random() * 0.5, 0.8 + Math.random() * 0.9)
+  if (p.mode === 'roule' && vh > 4) effets.trace(p, ar.x, ar.z)
+  if (p.mode === 'roule' && vh > 3) {
+    const parc = M.dansParc(p.c.x, p.c.z), glisse = Math.abs(p.direction ?? 0) * Math.min(1, vh / 14), y = M.hauteur(ar.x, ar.z), h = () => Math.random() - 0.5
+    // Un sillage de poussière derrière la roue, plus épais en virage, et des mottes de terre projetées.
+    for (let nb = dt * Math.min(85, vh * 3) * (1 + glisse) * (parc ? 0.4 : 1); nb > Math.random(); nb--) decor.souffler(ar.x + h() * 0.35, y + 0.12, ar.z + h() * 0.35, p.v.x * 0.2 + h() * 1.4, 0.7 + Math.random() * 1.6, p.v.z * 0.2 + h() * 1.4, parc ? 'beton' : 'poussiere', 0.6 + Math.random() * 0.7 + glisse * 0.4, 0.9 + Math.random() * 1.1)
+    if (!parc && Math.random() < dt * 26 * (0.4 + glisse)) decor.souffler(ar.x, y + 0.1, ar.z, -p.v.x * 0.12 + h() * 3, 2 + Math.random() * 3, -p.v.z * 0.12 + h() * 3, 'motte', 0.09 + Math.random() * 0.08, 0.7)
+  }
   if (p.turbo > 0 || p.turbo === true) for (let i = 0; i < 2; i++) { const o = V(-0.13, 0.17, -0.88).applyQuaternion(p.q).add(p.c), d = V(0, 0.05, -1).applyQuaternion(p.q); decor.souffler(o.x, o.y, o.z, p.v.x + d.x * 7 + Math.random() - 0.5, p.v.y + d.y * 7 + Math.random() - 0.5, p.v.z + d.z * 7 + Math.random() - 0.5, i ? 'bleu' : 'feu', 0.28, 0.16 + Math.random() * 0.12) }
   if (p.furie) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28, h = Math.random() * 2.2 - 0.6; decor.souffler(p.c.x + Math.cos(a) * 1.1, p.c.y + h, p.c.z + Math.sin(a) * 1.1, p.v.x * 0.5, p.v.y * 0.5, p.v.z * 0.5, i % 3 ? 'feu' : 'bleu', 0.3, 0.5) }
   if (p.mode === 'grind') for (let i = 0; i < 3; i++) decor.souffler(p.c.x, p.c.y - 0.6, p.c.z, p.v.x * 0.4 + (Math.random() - 0.5) * 4, Math.random() * 3, p.v.z * 0.4 + (Math.random() - 0.5) * 4, 'etincelle', 0.09, 0.35)
 }
 
 // ---------------------------------------------------------------- boucle
-const PAS = 1 / 120, RIEN = { gaz: 0, frein: 0, dir: 0, pitch: 0, vrille: 0, roll: 0, saut: false, nitro: false, pose: 0, camera: 0 }
-let avant = performance.now(), accu = 0, mesure = { t: 0, n: 0 }
+const PAS = 1 / 120, RIEN = { gaz: 0, frein: 0, dir: 0, pitch: 0, stick: 0, vrille: 0, roll: 0, saut: false, nitro: false, pose: 0, camera: 0 }
+let avant = performance.now(), accu = 0, mesure = { t: 0, n: 0, lent: 0 }
 function image(t) {
   const dt = Math.min(0.1, Math.max(0.0001, (t - avant) / 1000)); avant = t
-  const jeu = phase === 'jeu', e = lire(dt, !moi.surMoto, moi.mode === 'air'), arret = !$('pause').hidden, lance = jeu && t >= depart && t < fin
+  const jeu = phase === 'jeu', e = lire(dt, !moi.surMoto), arret = !$('pause').hidden, lance = jeu && t >= depart && t < fin
   if (jeu) {
     const c = Math.ceil((depart - t) / 1000); if (c !== dernierBip && c <= 3 && c >= 0) { dernierBip = c; annoncer(c || 'Go !'); jouer(c ? 'bip' : 'go') }
     if (e.muet) montrerFigure('', couper() ? 'Son coupé' : 'Son remis'); if (e.menu) pause(!arret)
     moi.temps = tempsRoute()
     attenteCoup -= dt
-    // En l'air sans rival à portée, les clics lancent un tonneau et pas un coup.
-    const proche = [...autres.values()].some((a) => a.avatar.racine.visible && a.c.distanceTo(moi.c) < 4.5)
-    if (proche && !manette.utilisee) e.roll = 0
-    // Armé, le clic gauche tire : ni poing ni tonneau à gauche.
-    const arme1 = arme.balles > 0 && moi.surMoto && moi.mode !== 'monte'; if (arme1) { e.poing = false; if (!manette.utilisee) e.roll = Math.min(0, e.roll) }
-    const pret = arme1 && lance && !arret, mire = pret ? viser() : null, montre = pret && !!POUVOIRS[arme.type].vise; $('viseur').hidden = !montre; arme.attente -= dt; if (!e.tir) arme.relacher = false
+    const arme1 = arme.balles > 0 && moi.surMoto && moi.mode !== 'monte'; if (arme1) e.poing = false // armé, on tire au lieu de frapper
+    const pret = arme1 && lance && !arret, montre = pret && !!POUVOIRS[arme.type].vise, mire = montre || (pret && e.tir) ? viser() : null; $('viseur').hidden = !montre; arme.attente -= dt; if (!e.tir) arme.relacher = false
     if (lance) { defiler(dt); dangers(dt) }
+    verrouiller(dt, montre && arme.type === 'roquette'); alerter(dt)
     if (mire) { $('viseur').classList.toggle('cible', !!mire.cible); if (e.tir && !arme.relacher && arme.attente <= 0) utiliser(mire) }
-    if (lance && !arret) { const coup = moi.mode !== 'air' || proche; if (e.poing && coup) frapper(0); if (e.pied && coup) frapper(1); if (e.reprendre) moi.recuperer() }
+    if (lance && !arret) { if (e.poing) frapper(nCoup % 2); if (e.reprendre) moi.recuperer() }
     const entrees = lance && !arret ? { ...e, camera: cam.yaw + cam.ox } : { ...RIEN }, tous = [...autres.values()]
     accu += dt
     while (accu >= PAS) { accu -= PAS; vue.ac.copy(moi.c); vue.aq.copy(moi.q); moi.pas(PAS, entrees, tous); entrees.nitro = false }
@@ -443,17 +505,20 @@ function image(t) {
   armes.porter('moi', avatar, jeu && arme.balles > 0 ? POUVOIRS[arme.type].genre ?? -1 : -1); armes.aura('moi', avatar, jeu ? (moi.etoile > 0 ? 1 : 0) | (moi.bouclier > 0 ? 2 : 0) | (moi.ralenti > 0 ? 4 : 0) : 0, moi.surMoto ? vue.c : moi.pied); if (jeu && !$('viseur').hidden) avatar.nom.visible = false; else avatar.nom.visible = true
   armes.maj(dt, t / 1000, jeu ? [{ id: reseau.id, p: moi.surMoto ? moi.c : moi.pied }, ...[...autres.values()].filter((a) => a.avatar.racine.visible).map((a) => ({ id: a.id, p: corpsDe(a) }))] : [], exploser, camera.position)
   moteur?.regler(moi.regime, jeu ? (moi.surMoto ? 0.8 : 0.15) : 0)
-  majCamera(dt); decor.maj(dt, camera, moi.surMoto ? moi.c : moi.pied); extras.maj(dt, jeu ? tempsRoute() : t / 1000); if (jeu) majHud(t)
+  majCamera(dt); decor.maj(dt, camera, moi.surMoto ? moi.c : moi.pied); extras.maj(dt, jeu ? tempsRoute() : t / 1000, camera.position); effets.maj(dt); if (jeu) majHud(t)
+  if (nImage++ % NIVEAUX[niveau].ombres === 0) renderer.shadowMap.needsUpdate = true
   post.rendre(jeu ? Math.min(1, Math.max(0, moi.v.length() - 22) / 24) : 0)
-  // Ordinateur à la peine : on baisse un peu la finesse de l'image, puis les ombres.
-  mesure.t += dt; if (++mesure.n >= 90) {
-    const ips = mesure.n / mesure.t; mesure = { t: 0, n: 0 }
-    if (ips < 48 && !document.hidden) { if (post.ao && finesse <= 1) { post.ao = false; Avatar.couches = 8 } else if (finesse > 0.65) { finesse = Math.max(0.6, finesse * 0.82); renderer.setPixelRatio(finesse); taille() } else if (ips < 30) renderer.shadowMap.autoUpdate = false }
+  // Ordinateur à la peine deux mesures de suite : on allège d'un cran.
+  mesure.t += dt; mesure.n++; if (mesure.t >= 0.8) {
+    const ips = mesure.n / mesure.t; mesure = { t: 0, n: 0, lent: ips < 54 && !document.hidden && t > 4000 ? mesure.lent + 1 : 0 }
+    if (mesure.lent >= 2 && niveau < NIVEAUX.length - 1) alleger(niveau + 1)
   }
 }
-renderer.compile(scene, camera)
+function alleger(n) { niveau = n; mesure.lent = 0; const q = NIVEAUX[n]; post.ao = q.ao; Avatar.couches = q.poils; post.lisser(q.lisse); taille() }
+// Tout est montré une fois à la carte graphique avant de jouer, dans la bonne sortie : pas d'à-coups ensuite.
+armes.prechauffer(() => { renderer.setRenderTarget(post.image); renderer.compile(scene, camera); renderer.setRenderTarget(null); renderer.shadowMap.needsUpdate = true; post.rendre(0) })
 renderer.setAnimationLoop(image)
 $('menu').hidden = false; $('chargement').style.opacity = 0; setTimeout(() => $('chargement').remove(), 500)
 if (!profil.nom) $('pseudo').focus()
 addEventListener('pagehide', () => { if (reseau) { reseau.fini = true; reseau.peer.destroy() } }) // les autres voient tout de suite qu'on est parti
-window.salto = { moi, arme, donner, prendrePouvoir, get lieux() { return lieux }, armes, extras, cam, autres, get phase() { return phase }, renderer, get reseau() { return reseau }, camera } // pour déboguer depuis la console
+window.salto = { moi, arme, donner, prendrePouvoir, get lieux() { return lieux }, armes, extras, cam, autres, get phase() { return phase }, renderer, verrou, effets, get niveau() { return niveau }, alleger, get reseau() { return reseau }, camera, scene, post } // pour déboguer depuis la console

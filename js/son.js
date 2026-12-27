@@ -40,6 +40,7 @@ const SONS = {
   bois: () => { souffle(0.16, 2400, 0.8, 'bandpass', 700); souffle(0.3, 500, 0.6); note(150, 0.1, 0.4, 'square', 0, 70) }, klaxon: () => { note(370, 0.5, 0.18, 'sawtooth'); note(466, 0.5, 0.18, 'sawtooth') },
   pleine: () => [0, 7, 12, 19, 24].forEach((n, i) => note(330 * 2 ** (n / 12), 0.3, 0.25, 'square', i * 0.06)), furie: () => { souffle(1.3, 300, 0.8, 'bandpass', 5000); [0, 3, 7, 12].forEach((n) => note(220 * 2 ** (n / 12), 1.2, 0.14, 'sawtooth', 0, 440 * 2 ** (n / 12))) },
   tir: (v) => { souffle(0.08, 2600, 0.5 * v, 'lowpass', 300); note(190, 0.06, 0.35 * v, 'square', 0, 60) }, fusee: (v) => { souffle(0.7, 2600, 0.8 * v, 'bandpass', 500); note(90, 0.2, 0.6 * v, 'sine', 0, 40) }, vide: () => souffle(0.05, 3000, 0.3, 'bandpass'),
+  vise: () => note(880, 0.06, 0.2, 'square'), verrou: () => { note(1320, 0.09, 0.25, 'square'); note(1320, 0.16, 0.25, 'square', 0.12) }, alerte: () => note(1050, 0.06, 0.22, 'square', 0, 900),
   boum: (v) => { souffle(1.1, 900, v, 'lowpass', 60); note(80, 0.7, 0.9 * v, 'sine', 0, 26) },
   defile: () => note(700 + Math.random() * 500, 0.05, 0.16, 'square'), gagne: () => [0, 4, 7, 12, 16].forEach((n, i) => note(523 * 2 ** (n / 12), 0.16, 0.22, 'square', i * 0.05)),
   bouclier: () => { note(900, 0.4, 0.4, 'sine', 0, 300); souffle(0.3, 3500, 0.3, 'bandpass', 900) }, ressort: () => note(180, 0.45, 0.5, 'triangle', 0, 900), foudre: () => { souffle(1.4, 5000, 1, 'lowpass', 90); note(60, 1, 0.7, 'sawtooth', 0, 30) },

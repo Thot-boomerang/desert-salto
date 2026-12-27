@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.js'
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js'
 import * as M from './monde.js'
+import { Semis, enSerie } from './semis.js'
 import { matiereMonde, toile } from './rendu.js'
 import { fus, barre, boule, boite, profil, std, MAT } from './avatar.js'
 import { faireVisage } from './peluche.js'
@@ -64,14 +65,14 @@ export function creerExtras(scene, decor) {
     }
   }
   // ---- bidons et lampadaires
-  const place = new THREE.Object3D(), instances = (geo, mat, l, f) => { const m = new THREE.InstancedMesh(geo, mat, l.length); l.forEach((e, i) => { place.position.set(e.x, e.y, e.z); place.rotation.set(0, e.cap ?? e.rot ?? 0, 0); place.scale.setScalar(1); f?.(place, e); place.updateMatrix(); m.setMatrixAt(i, place.matrix) }); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); return m }
+  const place = new THREE.Object3D(), instances = (geo, mat, l, f) => { const m = new THREE.InstancedMesh(geo, enSerie(mat), l.length); l.forEach((e, i) => { place.position.set(e.x, e.y, e.z); place.rotation.set(0, e.cap ?? e.rot ?? 0, 0); place.scale.setScalar(1); f?.(place, e); place.updateMatrix(); m.setMatrixAt(i, place.matrix) }); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); return m }
   instances(new THREE.LatheGeometry([[0.001, 0], [0.31, 0], [0.32, 0.03], [0.3, 0.05], [0.3, 0.3], [0.325, 0.32], [0.3, 0.34], [0.3, 0.6], [0.325, 0.62], [0.3, 0.64], [0.3, 0.88], [0.32, 0.92], [0.29, 0.92], [0.28, 0.88], [0.001, 0.88]].map(([x, y]) => new THREE.Vector2(x, y)), 36), tole(0.46, 0.03, 0.025), M.BIDONS)
   instances(fus([barre([0, 0, 0], [0, 6, 0], 0.09, 0.06), barre([0, 5.9, 0], [0, 6.1, 1.5], 0.045), new THREE.CylinderGeometry(0.09, 0.38, 0.24, 24, 1, true).translate(0, 6, 1.5)]), rouille, M.LAMPADAIRES)
   const ampoules = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 16, 10), brille(12, 7.5, 3.2), M.LAMPADAIRES.length); scene.add(ampoules)
   M.LAMPADAIRES.forEach((l, i) => { const x = l.x + Math.sin(l.cap) * 1.5, z = l.z + Math.cos(l.cap) * 1.5; place.position.set(x, l.y + 5.92, z); place.rotation.set(0, 0, 0); place.updateMatrix(); ampoules.setMatrixAt(i, place.matrix); halo(x, l.y + 5.9, z, 4.5, 0xffa850, 0.5) })
 
   // ---- herbes sèches, qui bougent au vent
-  const vent = { value: 0 }
+  const vent = { value: 0 }, herbes = []
   {
     const r = M.alea(31), pos = [], nor = [], ht = []
     for (let i = 0; i < 26; i++) { const a = r() * 6.28, R = r() * 0.22, x = Math.cos(a) * R, z = Math.sin(a) * R, l = 0.35 + r() * 0.5, px = Math.cos(a) * 0.18 * l + x, pz = Math.sin(a) * 0.18 * l + z, e = 0.014; pos.push(x - e * Math.sin(a), 0, z + e * Math.cos(a), x + e * Math.sin(a), 0, z - e * Math.cos(a), px, l, pz); nor.push(...[0, 1, 2].flatMap(() => [Math.cos(a) * 0.4, 1, Math.sin(a) * 0.4])); ht.push(0, 0, 1) }
@@ -88,14 +89,14 @@ export function creerExtras(scene, decor) {
       if (M.dansParc(x, z) || M.piste(x, z) > 0.15 || M.normale(x, z, n, 1).y < 0.8) continue
       secteurs[Math.min(7, Math.floor((x + 420) / 105)) * 8 + Math.min(7, Math.floor((z + 420) / 105))].push({ x, z, y: M.hauteur(x, z) - 0.02, rot: r() * 6, t: 0.7 + r() * 0.9 })
     }
-    for (const l of secteurs) if (l.length) { const i = instances(g, m, l, (o, e) => o.scale.setScalar(e.t)); i.castShadow = false }
+    for (const l of secteurs) if (l.length) { const i = instances(g, m, l, (o, e) => o.scale.setScalar(e.t)); i.castShadow = false; herbes.push(i) }
   }
 
   // ---------------------------------------------------------------- voitures
   const damier = toile(256, 32, (c) => { for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? '#141414' : '#f0ece0'; c.fillRect(i * 8, j * 8, 8, 8) } })
   const verre = new THREE.MeshPhysicalMaterial({ color: 0x1b1a20, roughness: 0.05, metalness: 0.3, clearcoat: 1, transparent: true, opacity: 0.55 })
   const autos = M.VOITURES.map((w) => {
-    const g = new THREE.Group(); scene.add(g)
+    const g = new THREE.Group(); g.mobile = true; scene.add(g)
     const mat = new THREE.MeshPhysicalMaterial({ color: [0xf2a900, 0xb3202a, 0x2f7f86, 0xe6dcc8][w.type], roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 })
     net(profil([[-2.12, 0.42], [-2.2, 0.62], [-2.12, 0.92], [-1.3, 1.02], [0, 1.04], [1.05, 1.02], [2.05, 0.9], [2.2, 0.62], [2.12, 0.42]], 1.72, 0.09, 0, false), mat, g); net(profil([[-0.98, 1.52], [-0.8, 1.6], [0.2, 1.6], [0.42, 1.52]], 1.4, 0.05, 0, false), mat, g)
     net(profil([[-1.32, 1.0], [-0.92, 1.52], [0.38, 1.52], [0.95, 1.0]], 1.4, 0.03, 0, false), verre, g, false)
@@ -119,15 +120,11 @@ export function creerExtras(scene, decor) {
   for (let i = 0; i < 4; i++) bords.push(new THREE.BoxGeometry(0.09, 1.16, 0.05).rotateZ(0.785).translate(0, 0, 0.485).rotateY(i * Math.PI / 2))
   const gC = new THREE.BoxGeometry(0.95, 0.95, 0.95), gB = mergeGeometries(bords)
   const quartier = new THREE.SphereGeometry(1.25, 24, 10, 0, 6.2832, 0, 1.25).scale(1, 0.75, 1), mPara = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, map: toile(256, 16, (c) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#f4ead8' : '#e8531a'; c.fillRect(i * 32, 0, 32, 16) } }) })
-  const fils = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 8 }, (_, i) => [new THREE.Vector3((i % 4 < 2 ? 1 : -1) * 0.45, 0.5, (i % 2 ? 1 : -1) * 0.45), new THREE.Vector3(Math.cos(i * 0.785) * 1.18, 2.35, Math.sin(i * 0.785) * 1.18)]).flat())
-  const caisseBois = (c) => {
-    const g = new THREE.Group(); g.position.set(c.x, c.y + c.t / 2, c.z); g.rotation.y = c.rot; g.scale.setScalar(c.t); net(gC, mBois, g); net(gB, mCadre, g)
-    g.para = new THREE.Group(); net(quartier, mPara, g.para).position.y = 2.1; g.para.add(new THREE.LineSegments(fils, new THREE.LineBasicMaterial({ color: 0xe8dcc8 }))); g.para.visible = false; g.add(g.para); g.chute = 0; scene.add(g); return g
-  }
+  const gFils = fus(Array.from({ length: 8 }, (_, i) => barre([(i % 4 < 2 ? 1 : -1) * 0.45, 0.5, (i % 2 ? 1 : -1) * 0.45], [Math.cos(i * 0.785) * 1.18, 2.35, Math.sin(i * 0.785) * 1.18], 0.012, 0.012, 4)))
   const rien = new THREE.Matrix4().makeScale(0, 0, 0)
   // Une réserve d'éclats : ils volent, tournent, rebondissent puis disparaissent.
   const reserves = [], reserve = (geo, mat, nb) => {
-    const im = new THREE.InstancedMesh(geo, mat, nb), l = Array.from({ length: nb }, () => ({ vie: -2 })); let k = 0; im.castShadow = true; im.frustumCulled = false; for (let i = 0; i < nb; i++) im.setMatrixAt(i, rien); scene.add(im)
+    const im = new THREE.InstancedMesh(geo, enSerie(mat), nb), l = Array.from({ length: nb }, () => ({ vie: -2 })); let k = 0; im.castShadow = true; im.frustumCulled = false; for (let i = 0; i < nb; i++) im.setMatrixAt(i, rien); scene.add(im)
     const r = { jeter(g, v, combien, force = 7, rebond = 0.35, taille = 1) { for (let i = 0; i < combien; i++) { const p = l[k], h = () => Math.random() - 0.5; k = (k + 1) % nb; Object.assign(p, { x: g.x + h() * 0.8, y: g.y + h() * 0.8, z: g.z + h() * 0.8, vx: v.x * (0.4 + Math.random() * 0.8) + h() * force, vy: 2 + Math.random() * force, vz: v.z * (0.4 + Math.random() * 0.8) + h() * force, a: h() * 6, b: h() * 6, va: h() * 18, vb: h() * 18, vie: 2.6, t: taille * (0.7 + Math.random() * 0.6), rebond }) } },
       maj(dt) {
         let bouge = false
@@ -139,55 +136,55 @@ export function creerExtras(scene, decor) {
       } }
     reserves.push(r); return r
   }
-  const tour = (l) => new THREE.LatheGeometry(l.map(([X, Y]) => new THREE.Vector2(X, Y)), 32)
+  const tour = (l) => new THREE.LatheGeometry(l.map(([X, Y]) => new THREE.Vector2(X, Y)), 20)
   const rayures = (n, A, B) => toile(256, 64, (c) => { for (let i = 0; i < n; i++) { c.fillStyle = i % 2 ? B : A; c.beginPath(); c.moveTo(i * 256 / n, 64); c.lineTo((i + 1) * 256 / n, 64); c.lineTo((i + 1.6) * 256 / n, 0); c.lineTo((i + 0.6) * 256 / n, 0); c.fill() } })
   const mCone = new THREE.MeshStandardMaterial({ roughness: 0.55, map: toile(8, 128, (c) => { c.fillStyle = '#ff5a10'; c.fillRect(0, 0, 8, 128); c.fillStyle = '#fff'; c.fillRect(0, 40, 8, 26); c.fillRect(0, 82, 8, 14) }) }), mBarr = new THREE.MeshStandardMaterial({ map: rayures(8, '#e0301c', '#f6f0e4'), roughness: 0.6 })
   const mPast = new THREE.MeshPhysicalMaterial({ roughness: 0.35, clearcoat: 0.6, map: toile(256, 64, (c) => { c.fillStyle = '#2f7d2c'; c.fillRect(0, 0, 256, 64); c.fillStyle = '#123f16'; for (let i = 0; i < 10; i++) { c.beginPath(); for (let y = 0; y <= 64; y += 8) c.lineTo(i * 25.6 + Math.sin(y * 0.4 + i) * 3, y); for (let y = 64; y >= 0; y -= 8) c.lineTo(i * 25.6 + 10 + Math.sin(y * 0.5 + i) * 3, y); c.fill() } }) })
   const mChair = std(0xe8283a, 0.4), mTerre = std(0xb5532a, 0.75), mFrise = std(0xf0dcb8, 0.8), mRouge = std(0xc81e14, 0.45, 0.2), mTole = std(0xa8180f, 0.5, 0.3, { side: THREE.DoubleSide }), mDanger = brille(3.4, 1.7, 0.1)
-  const gCone = fus([tour([[0.2, 0.04], [0.03, 0.72], [0.001, 0.72]])]), gPneu = new THREE.TorusGeometry(0.34, 0.15, 14, 30).rotateX(Math.PI / 2), gFut = tour([[0.001, 0], [0.31, 0], [0.32, 0.03], [0.3, 0.05], [0.3, 0.3], [0.325, 0.32], [0.3, 0.34], [0.3, 0.6], [0.325, 0.62], [0.3, 0.64], [0.3, 0.88], [0.32, 0.92], [0.001, 0.9]])
+  const gCone = fus([tour([[0.2, 0.04], [0.03, 0.72], [0.001, 0.72]])]), gPneu = new THREE.TorusGeometry(0.34, 0.15, 10, 22).rotateX(Math.PI / 2), gFut = tour([[0.001, 0], [0.31, 0], [0.32, 0.03], [0.3, 0.05], [0.3, 0.3], [0.325, 0.32], [0.3, 0.34], [0.3, 0.6], [0.325, 0.62], [0.3, 0.64], [0.3, 0.88], [0.32, 0.92], [0.001, 0.9]])
   // Chaque genre : ses morceaux quand il est entier, ce qui vole quand il casse, son bruit, ses points.
   const R = { planche: reserve(new THREE.BoxGeometry(0.62, 0.05, 0.17), mBois, 160), lame: reserve(new THREE.BoxGeometry(0.75, 0.2, 0.05), mBarr, 40), pneu: reserve(gPneu, MAT.pneu, 48), cone: reserve(gCone, mCone, 40), tole: reserve(new THREE.CylinderGeometry(0.3, 0.3, 0.4, 8, 1, true, 0, 1.5), mTole, 60), ecorce: reserve(new THREE.SphereGeometry(0.33, 10, 8, 0, 1.4, 0.3, 1.2), mPast, 60), chair: reserve(new THREE.IcosahedronGeometry(0.1, 0), mChair, 90), tesson: reserve(new THREE.CylinderGeometry(0.28, 0.24, 0.26, 6, 1, true, 0, 1.1), Object.assign(mTerre.clone(), { side: THREE.DoubleSide }), 90) }
   const GENRES = {
     cone: { corps: [[gCone, mCone], [boite(0, 0.025, 0, 0.5, 0.05, 0.5), MAT.pneu]], casse: (g, v) => R.cone.jeter(g, v, 1, 9, 0.5), son: 'mou', pts: 20 },
     pneus: { corps: [[fus([0.15, 0.45, 0.75].map((y, i) => gPneu.clone().translate(i * 0.03, y, -i * 0.02))), MAT.pneu]], casse: (g, v) => R.pneu.jeter(g, v, 3, 8, 0.7), son: 'mou', pts: 40 },
     bidon: { corps: [[gFut, mRouge], [new THREE.CylinderGeometry(0.306, 0.306, 0.12, 32, 1, true).translate(0, 0.47, 0), mDanger]], casse: (g, v) => R.tole.jeter(g, v, 7, 15, 0.4), son: 'tole', pts: 120, explose: true },
-    pasteque: { corps: [[new THREE.SphereGeometry(0.4, 28, 18).scale(1, 0.88, 1.15).translate(0, 0.35, 0), mPast]], casse: (g, v) => { R.ecorce.jeter(g, v, 5, 7); R.chair.jeter(g, v, 8, 8, 0.2); for (let i = 0; i < 12; i++) decor.souffler(g.x, g.y, g.z, v.x * 0.4 + Math.random() * 8 - 4, Math.random() * 5, v.z * 0.4 + Math.random() * 8 - 4, 'pulpe', 0.3, 0.5) }, son: 'mou', pts: 30 },
+    pasteque: { corps: [[new THREE.SphereGeometry(0.4, 20, 14).scale(1, 0.88, 1.15).translate(0, 0.35, 0), mPast]], casse: (g, v) => { R.ecorce.jeter(g, v, 5, 7); R.chair.jeter(g, v, 8, 8, 0.2); for (let i = 0; i < 12; i++) decor.souffler(g.x, g.y, g.z, v.x * 0.4 + Math.random() * 8 - 4, Math.random() * 5, v.z * 0.4 + Math.random() * 8 - 4, 'pulpe', 0.3, 0.5) }, son: 'mou', pts: 30 },
     barriere: { corps: [[fus([boite(0, 0.92, 0, 1.9, 0.22, 0.05), boite(0, 0.55, 0, 1.9, 0.22, 0.05)]), mBarr], [fus([-0.75, 0.75].flatMap((k) => [barre([k, 0, -0.32], [k, 1.05, 0], 0.035), barre([k, 0, 0.32], [k, 1.05, 0], 0.035)])), mCadre]], casse: (g, v) => { R.lame.jeter(g, v, 4, 7); R.planche.jeter(g, v, 4, 7) }, son: 'bois', pts: 50 },
     jarre: { corps: [[tour([[0.001, 0], [0.18, 0], [0.34, 0.22], [0.38, 0.45], [0.27, 0.72], [0.17, 0.82], [0.22, 0.92], [0.19, 0.92], [0.13, 0.82], [0.001, 0.7]]), mTerre], [new THREE.CylinderGeometry(0.385, 0.37, 0.08, 32, 1, true).translate(0, 0.44, 0), mFrise]], casse: (g, v) => R.tesson.jeter(g, v, 9, 7, 0.3), son: 'terre', pts: 40 },
-    caisse: { casse: (g, v) => R.planche.jeter(g, v, 16, 8), son: 'bois', pts: 60 }
+    caisse: { corps: [[gC, mBois], [gB, mCadre]], casse: (g, v) => R.planche.jeter(g, v, 16, 8), son: 'bois', pts: 60 }
   }
-  for (const [nom, G] of Object.entries(GENRES)) if (G.corps) G.im = G.corps.map(([geo, mat]) => instances(geo, mat, M.CAISSES.filter((c) => c.genre === nom)))
-  const rangs = {}
-  const caisses = M.CAISSES.map((c) => {
-    if (c.genre === 'caisse') return caisseBois(c)
-    const im = GENRES[c.genre].im, k = rangs[c.genre] = (rangs[c.genre] ?? -1) + 1 // un objet dessiné en série : on règle sa taille à la main
-    return { position: new THREE.Vector3(c.x, c.y + 0.4, c.z), visible: true, chute: 0, t: 1, taille(t) { this.t = t; place.position.set(c.x, c.y, c.z); place.rotation.set(0, c.rot, 0); place.scale.setScalar(t || 1e-5); place.updateMatrix(); for (const m of im) { m.setMatrixAt(k, place.matrix); m.instanceMatrix.needsUpdate = true } } }
-  })
+  // Tout est dessiné en série ; chaque objet garde son état ici.
+  const caisses = M.CAISSES.map((c) => ({ c, taille: 1, chute: 0, swing: 0, retour: 0, absent: false }))
+  for (const [nom, G] of Object.entries(GENRES)) {
+    const l = caisses.filter((g) => g.c.genre === nom), bois = nom === 'caisse'; l.forEach((g, i) => { g.rang = i; g.G = G })
+    G.semis = new Semis(scene, G.corps, bois ? [[gC, mBois]] : null, l, (o, g) => { o.position.set(g.c.x, g.c.y + (bois ? g.c.t / 2 : 0) + g.chute, g.c.z); o.rotation.set(0, g.c.rot, g.swing); o.scale.setScalar(Math.max(0.01, g.taille) * (bois ? g.c.t : 1)) }, { proche: 40, portee: bois ? 300 : 190 })
+  }
+  const paras = caisses.filter((g) => g.c.genre === 'caisse').map((g) => ({ g, absent: true }))
+  const toiles = new Semis(scene, [[quartier.translate(0, 2.1, 0), mPara], [gFils, mCadre]], null, paras, (o, { g }) => { o.position.set(g.c.x, g.c.y + g.c.t / 2 + g.chute, g.c.z); o.rotation.set(0, g.c.rot, g.swing); o.scale.setScalar(g.c.t) }, { proche: 80 })
+  const poser = (g) => { g.G.semis.placer(g.rang); if (g.c.genre === 'caisse') { paras[g.rang].absent = g.absent || g.chute <= 0; toiles.placer(g.rang) } }
 
   let phase = 0; const o = {}
   return {
     casser(n, v) { // vole en éclats dans le sens du choc ; renvoie le genre cassé
-      const g = caisses[n]; if (!g?.visible) return null
-      g.visible = false; g.retour = performance.now() + 25000
-      g.taille?.(0); const G = GENRES[M.CAISSES[n].genre]; G.casse(g.position, v)
-      for (let i = 0; i < 10; i++) decor.souffler(g.position.x, g.position.y, g.position.z, v.x * 0.3 + Math.random() * 4 - 2, Math.random() * 3, v.z * 0.3 + Math.random() * 4 - 2, 'poussiere', 0.7, 0.9)
-      return G
+      const g = caisses[n]; if (!g || g.absent) return null
+      g.absent = true; g.retour = performance.now() + 25000; const { c } = g, p = { x: c.x, y: c.y + (c.genre === 'caisse' ? c.t / 2 + g.chute : 0.4), z: c.z }; poser(g); g.G.casse(p, v)
+      for (let i = 0; i < 10; i++) decor.souffler(p.x, p.y, p.z, v.x * 0.3 + Math.random() * 4 - 2, Math.random() * 3, v.z * 0.3 + Math.random() * 4 - 2, 'poussiere', 0.7, 0.9)
+      return g.G
     },
-    entiere: (n) => caisses[n].visible && caisses[n].chute <= 0,
-    remettre() { for (const g of caisses) { g.visible = true; g.taille?.(1); g.chute = 0; g.retour = 0 } },
-    maj(dt, temps) {
+    entiere: (n) => !caisses[n].absent && caisses[n].chute <= 0,
+    remettre() { for (const g of caisses) { Object.assign(g, { absent: false, taille: 1, chute: 0, swing: 0, retour: 0 }); poser(g) } },
+    maj(dt, temps, oeil) {
       vent.value += dt
+      for (const h of herbes) h.visible = h.boundingSphere.center.distanceTo(oeil) < 230
       autos.forEach((g, i) => {
         M.placeVoiture(M.VOITURES[i], temps, o); g.position.set(o.x, o.y, o.z); const av = M.hauteur(o.x + o.dx * 1.3, o.z + o.dz * 1.3), ar = M.hauteur(o.x - o.dx * 1.3, o.z - o.dz * 1.3)
         g.rotation.set(-Math.atan2(av - ar, 2.6), Math.atan2(o.dx, o.dz), Math.sin(temps * 5 + i) * 0.008, 'YXZ'); for (const r of g.roues) r.rotation.x = temps * 13 / 0.36
       })
       const t = performance.now(); phase += dt
-      caisses.forEach((g, i) => { // une caisse cassée revient en parachute
-        const c = M.CAISSES[i]; if (!g.visible) { if (t < g.retour) return; g.visible = true; if (g.taille) g.t = 0; else g.chute = 24 }
-        if (g.taille) { if (g.t < 1) g.taille(Math.min(1, g.t + dt * 2)); return }
-        if (g.chute > 0) g.chute = Math.max(0, g.chute - dt * 5)
-        g.para.visible = g.chute > 0; g.position.y = c.y + c.t / 2 + g.chute; g.rotation.z = g.chute > 0 ? Math.sin(phase * 2 + i) * 0.14 : 0
-      })
+      for (const g of caisses) { // une caisse cassée revient en parachute, le reste repousse sur place
+        if (g.absent) { if (t < g.retour) continue; g.absent = false; if (g.c.genre === 'caisse') g.chute = 24; else g.taille = 0 } else if (g.taille >= 1 && g.chute <= 0) continue
+        g.taille = Math.min(1, g.taille + dt * 2); g.chute = Math.max(0, g.chute - dt * 5); g.swing = g.chute > 0 ? Math.sin(phase * 2 + g.rang) * 0.14 : 0; poser(g)
+      }
       for (const r of reserves) r.maj(dt)
     }
   }

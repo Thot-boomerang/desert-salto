@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.js'
 import { mergeGeometries, mergeVertices } from '../vendor/BufferGeometryUtils.js'
 import * as M from './monde.js'
+import { Semis, trierSemis } from './semis.js'
 
 export const SOLEIL = new THREE.Vector3(0.66, 0.40, 0.45).normalize()
 const BRUME = new THREE.Color(0.36, 0.25, 0.27)
@@ -83,7 +84,7 @@ export function creerDecor(scene, renderer) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` }))
-  ciel.frustumCulled = false; ciel.renderOrder = -1
+  ciel.mobile = true; ciel.frustumCulled = false; ciel.renderOrder = -1
   const sc = new THREE.Scene(); sc.add(ciel)
   const sol = new THREE.Mesh(new THREE.CircleGeometry(2500, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.24, 0.13, 0.08) })); sc.add(sol)
   const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(sc, 0, 1, 5000).texture; scene.environmentIntensity = 0.95
@@ -91,8 +92,8 @@ export function creerDecor(scene, renderer) {
 
   const lumiere = new THREE.DirectionalLight(new THREE.Color(1, 0.68, 0.38), 5.8)
   lumiere.castShadow = true; lumiere.shadow.mapSize.set(2048, 2048); lumiere.shadow.normalBias = 0.03; lumiere.shadow.bias = -0.0001
-  Object.assign(lumiere.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 190 })
-  scene.add(lumiere, lumiere.target)
+  Object.assign(lumiere.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 190 })
+  lumiere.mobile = lumiere.target.mobile = true; scene.add(lumiere, lumiere.target)
 
   // ---- ombre des montagnes, précalculée tous les 4 m
   const O = 257, ombre = new Float32Array(O * O)
@@ -247,8 +248,8 @@ export function creerDecor(scene, renderer) {
     m.castShadow = ombreP; m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); return m
   }
   const matRoche = matiereMonde(bruit, {}, { couleur: 'float cr; diffuseColor.rgb = roche(vMonde, nm, cr) * 1.15; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.35, 0.16), smoothstep(0.75, 0.98, nm.y) * 0.5); rug = 0.9;', relief: 'vec2 a = pente(vMonde.zy * 0.3, 3, 0.004), b = pente(vMonde.xy * 0.3, 3, 0.004); g = (vec3(0.0, a.y, a.x) * abs(nm.x) + vec3(b.x, b.y, 0.0) * abs(nm.z)) * 5.0;' })
-  for (let f = 0; f < 4; f++) {
-    let g = new THREE.IcosahedronGeometry(1, 9); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-3)
+  const rocher = (f, detail) => {
+    let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-3)
     const p = g.attributes.position
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), s = f * 17
@@ -258,16 +259,17 @@ export function creerDecor(scene, renderer) {
       p.setXYZ(i, x * k, y * k * 0.85, z * k)
     }
     g.computeVertexNormals()
-    instances(g, matRoche, M.ROCHERS.filter((r) => r.forme === f), (o, r) => { o.position.set(r.x, r.y + r.t * 0.25, r.z); o.scale.setScalar(r.t) })
+    return g
   }
-  const tigeCactus = (pts, ray) => { // tige côtelée le long d'une courbe
-    const courbe = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), nl = 26, nr = 60, pos = [], col = [], ind = [], P = new THREE.Vector3(), T = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3()
+  for (let f = 0; f < 4; f++) new Semis(scene, [[rocher(f, 8), matRoche]], [[rocher(f, 3), matRoche]], M.ROCHERS.filter((r) => r.forme === f), (o, r) => { o.position.set(r.x, r.y + r.t * 0.25, r.z); o.rotation.y = r.rot ?? 0; o.scale.setScalar(r.t) }, { proche: 60, portee: 700 })
+  const tigeCactus = (pts, ray, nl = 18, nr = 48) => { // tige côtelée le long d'une courbe
+    const courbe = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), pos = [], col = [], ind = [], P = new THREE.Vector3(), T = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3()
     for (let i = 0; i <= nl; i++) {
       const u = i / nl; courbe.getPointAt(u, P); courbe.getTangentAt(u, T)
       A.set(0, 0, 1).addScaledVector(T, -T.z).normalize(); B.copy(T).cross(A)
-      const r = ray * (0.88 + 0.12 * Math.sin(u * 5)) * Math.sqrt(Math.max(0.0004, 1 - M.lisse(0.86, 1, u) ** 2 * 0.999))
+      const r = ray * (0.88 + 0.12 * Math.sin(u * 5)) * Math.sqrt(Math.max(0.0004, 1 - M.lisse(0.86, 1, u) ** 2 * 0.999)) * (nr < 20 ? 1.03 : 1)
       for (let j = 0; j <= nr; j++) {
-        const a = (j / nr) * Math.PI * 2, c = Math.cos(a * 12), k = r * (1 + 0.11 * c), v = 0.55 + 0.45 * (c * 0.5 + 0.5)
+        const a = (j / nr) * Math.PI * 2, c = nr < 20 ? 0 : Math.cos(a * 12), k = r * (1 + 0.11 * c), v = 0.55 + 0.45 * (c * 0.5 + 0.5)
         pos.push(P.x + (A.x * Math.cos(a) + B.x * Math.sin(a)) * k, P.y + (A.y * Math.cos(a) + B.y * Math.sin(a)) * k, P.z + (A.z * Math.cos(a) + B.z * Math.sin(a)) * k)
         const e = c > 0.93 ? 0.35 : 0; col.push(0.12 * v + e, 0.21 * v + e, 0.075 * v + e * 0.6)
         if (i < nl && j < nr) { const q = i * (nr + 1) + j; ind.push(q, q + 1, q + nr + 1, q + 1, q + nr + 2, q + nr + 1) }
@@ -280,7 +282,7 @@ export function creerDecor(scene, renderer) {
     [[[[0, -0.4, 0], [0, 1.8, 0], [0.03, 4, 0]], 0.27], [[[0.15, 1.5, 0], [0.75, 1.55, 0], [0.92, 2.1, 0], [0.9, 3, 0]], 0.17], [[[-0.15, 1.9, 0], [-0.62, 1.95, 0.05], [-0.8, 2.4, 0.05], [-0.78, 3.3, 0]], 0.16]],
     [[[[0, -0.4, 0], [0.02, 1.5, 0], [0, 3.4, 0]], 0.25], [[[0.1, 1.2, 0.05], [0.55, 1.3, 0.1], [0.7, 1.8, 0.1], [0.68, 2.5, 0.1]], 0.15]],
     [[[[0, -0.3, 0], [0, 1.1, 0], [0.05, 2.3, 0]], 0.3]]
-  ].forEach((tiges, f) => instances(mergeGeometries(tiges.map(([p, r]) => tigeCactus(p, r))), matCactus, M.CACTUS.filter((c) => c.forme === f), (o, c) => { o.position.set(c.x, c.y, c.z); o.scale.setScalar(c.t) }))
+  ].forEach((tiges, f) => { const faire = (nl, nr) => [[mergeGeometries(tiges.map(([p, r]) => tigeCactus(p, r, nl, nr))), matCactus]]; new Semis(scene, faire(18, 48), faire(8, 10), M.CACTUS.filter((c) => c.forme === f), (o, c) => { o.position.set(c.x, c.y, c.z); o.rotation.y = c.rot ?? 0; o.scale.setScalar(c.t) }, { proche: 38, portee: 520 }) })
   {
     const r = M.alea(9), pos = [], col = []
     for (let i = 0; i < 90; i++) {
@@ -289,7 +291,7 @@ export function creerDecor(scene, renderer) {
       for (let k = 0; k < 3; k++) { const s = k === 2 ? 1.5 : 0.6; col.push(0.26 * c * s, 0.19 * c * s, 0.075 * c * s) }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
-    instances(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 }), M.BUISSONS, (o, b) => { o.position.set(b.x, b.y - 0.03, b.z); o.scale.setScalar(b.t * 1.5) }, false)
+    const mb = [[g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 })]]; new Semis(scene, mb, null, M.BUISSONS, (o, b) => { o.position.set(b.x, b.y - 0.03, b.z); o.rotation.y = b.rot ?? 0; o.scale.setScalar(b.t * 1.5) }, { proche: 0, portee: 230 })
     const d = [], mat = new THREE.CylinderGeometry(0.035, 0.035, 3.4, 8).translate(0, 1.7, 0), voile = new THREE.PlaneGeometry(1.1, 0.7, 10, 1).translate(0.57, 2.95, 0), vp = voile.attributes.position
     for (let i = 0; i < vp.count; i++) vp.setZ(i, Math.sin(vp.getX(i) * 5) * 0.09)
     voile.computeVertexNormals()
@@ -299,7 +301,7 @@ export function creerDecor(scene, renderer) {
   }
 
   // ---- poussière, flammes de nitro, étincelles
-  const NP = 700, pp = new Float32Array(NP * 3), pc = new Float32Array(NP * 4), ps = new Float32Array(NP), part = Array.from({ length: NP }, () => ({ vie: 0 })); let tete = 0
+  const NP = 900, pp = new Float32Array(NP * 3), pc = new Float32Array(NP * 4), ps = new Float32Array(NP), part = Array.from({ length: NP }, () => ({ vie: 0 })); let tete = 0
   const gp = new THREE.BufferGeometry()
   gp.setAttribute('position', new THREE.BufferAttribute(pp, 3)); gp.setAttribute('teinte', new THREE.BufferAttribute(pc, 4)); gp.setAttribute('taille', new THREE.BufferAttribute(ps, 1))
   const nuage = new THREE.Points(gp, new THREE.ShaderMaterial({
@@ -307,29 +309,32 @@ export function creerDecor(scene, renderer) {
     vertexShader: 'attribute vec4 teinte; attribute float taille; varying vec4 c; uniform float h; void main(){ c = teinte; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = min(300.0, taille * h / max(0.5, -p.z)); }',
     fragmentShader: 'uniform sampler2D m; varying vec4 c; void main(){ gl_FragColor = vec4(c.rgb, c.a * texture2D(m, gl_PointCoord).a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'
   })); nuage.frustumCulled = false; scene.add(nuage)
-  const TEINTES = { poussiere: [0.62, 0.36, 0.20], beton: [0.5, 0.42, 0.37], feu: [9.0, 3.2, 0.6], bleu: [1.6, 4.2, 11.0], etincelle: [12.0, 6.5, 1.8], rose: [10.0, 1.6, 5.0], vert: [2.0, 9.0, 2.2], jaune: [10.0, 8.0, 1.2], pulpe: [0.75, 0.05, 0.06] }
+  const TEINTES = { poussiere: [0.62, 0.36, 0.20], beton: [0.5, 0.42, 0.37], feu: [9.0, 3.2, 0.6], bleu: [1.6, 4.2, 11.0], etincelle: [12.0, 6.5, 1.8], rose: [10.0, 1.6, 5.0], vert: [2.0, 9.0, 2.2], jaune: [10.0, 8.0, 1.2], sang: [0.30, 0.008, 0.012], motte: [0.30, 0.16, 0.08], pulpe: [0.75, 0.05, 0.06] }
   const souffler = (x, y, z, vx, vy, vz, genre, taille, vie) => { const p = part[tete]; tete = (tete + 1) % NP; Object.assign(p, { x, y, z, vx, vy, vz, taille, vie, max: vie, genre, t: TEINTES[genre] }) }
   maj.push((dt, cam) => {
     ciel.position.copy(cam.position); ciel.material.uniforms.t.value += dt
     nuage.material.uniforms.h.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360))
+    let vivant = false
     for (let i = 0; i < NP; i++) {
       const p = part[i]; if (p.vie <= 0) { ps[i] = 0; continue }
+      vivant = true
       p.vie -= dt; const doux = p.genre === 'poussiere' || p.genre === 'beton', k = Math.max(0, p.vie / p.max)
-      if (doux) { const f = Math.exp(-2.2 * dt); p.vx *= f; p.vy *= f; p.vz *= f } else if (p.genre === 'etincelle') p.vy -= 9 * dt
+      if (doux) { const f = Math.exp(-2.2 * dt); p.vx *= f; p.vy *= f; p.vz *= f } else if (p.genre === 'etincelle' || p.genre === 'sang' || p.genre === 'motte') p.vy -= 9 * dt
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
       pp[i * 3] = p.x; pp[i * 3 + 1] = p.y; pp[i * 3 + 2] = p.z; ps[i] = p.taille * (doux ? 1 + (1 - k) * 3 : 0.3 + k)
-      pc[i * 4] = p.t[0]; pc[i * 4 + 1] = p.t[1]; pc[i * 4 + 2] = p.t[2]; pc[i * 4 + 3] = doux ? k * 0.3 : k
+      pc[i * 4] = p.t[0]; pc[i * 4 + 1] = p.t[1]; pc[i * 4 + 2] = p.t[2]; pc[i * 4 + 3] = doux ? k * 0.55 * Math.min(1, (1 - k) * 8 + 0.3) : k
     }
-    for (const k of ['position', 'teinte', 'taille']) gp.attributes[k].needsUpdate = true
+    nuage.visible = vivant; if (vivant) for (const k of ['position', 'teinte', 'taille']) gp.attributes[k].needsUpdate = true
   })
 
   return {
     souffler, bruit, metal, rouille, beton, halo, ombreDe: lireOmbre,
     maj(dt, cam, centre) {
       // la zone d'ombre suit le joueur, calée sur sa grille pour ne pas scintiller
-      const g = 96 / 2048 * 8, cx = Math.round(centre.x / g) * g, cy = Math.round(centre.y / g) * g, cz = Math.round(centre.z / g) * g
+      const g = 84 / 2048 * 8, cx = Math.round(centre.x / g) * g, cy = Math.round(centre.y / g) * g, cz = Math.round(centre.z / g) * g
       lumiere.target.position.set(cx, cy, cz); lumiere.position.set(cx, cy, cz).addScaledVector(SOLEIL, 95)
       for (const f of maj) f(dt, cam)
+      trierSemis(cam.position)
     }
   }
 }

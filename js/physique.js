@@ -4,20 +4,28 @@ import * as THREE from '../vendor/three.module.js'
 import { hauteur, normale, dansParc, piste, obstacleProche, RAILS, VOITURES, placeVoiture, borne, melange, DEMI } from './monde.js'
 
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion()
-export const GRAVITE = 11, GARDE = 0.75 // GARDE : hauteur du centre de la moto au-dessus du sol
+export const GRAVITE = 12.5, GARDE = 0.75 // GARDE : hauteur du centre de la moto au-dessus du sol
 const VMAX = 31, VNITRO = 44, TAU = Math.PI * 2
 export const MODES = ['roule', 'air', 'grind', 'chute', 'debout', 'monte']
 // Poses tenues : nom, points par seconde, temps qu'il faut pour se remettre en selle après l'avoir lâchée.
 export const POSES = [null, ['Superman', 420, 0.1], ['Sans les mains', 360, 0.08], ['Can-can', 380, 0.08], ['Poirier', 850, 0.3], ['Surf sur la selle', 700, 0.25], ['Sieste', 700, 0.25], ['Envol', 0, 0]]
 // Tricks de Furie, selon la direction tenue : nom, axe, tours, pose.
 export const FURIES = { neutre: ['Le grand envol', 'z', 2, 7], arriere: ['Tornade du désert', 'x', -3, 5], avant: ['Fusée infernale', 'x', 2, 1], cote: ['Toupie royale', 'y', 3, 4] }
-const PTS_FURIE = 5000, PLEIN = 4500
+const PTS_FURIE = 5000, PLEIN = 6500, TENIR = 3.5 // TENIR : secondes au sol avant que l'enchaînement retombe
+export const multiplier = (nb) => Math.min(5, 1 + 0.5 * Math.max(0, nb - 1)) // 2 figures ×1,5, 3 ×2, 4 ×2,5… ×5 au plus
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1)
 const t1 = V(), t2 = V(), t3 = V(), n = V(), q1 = Q(), m1 = new THREE.Matrix4()
 
 export function base(avant, haut, out) { // orientation à partir d'une direction et d'une normale
   t1.copy(haut).cross(avant).normalize(); t2.copy(t1).cross(haut).normalize()
   return out.setFromRotationMatrix(m1.makeBasis(t1, haut, t2))
+}
+
+// Un missile tourne vers sa cible, mais pas plus vite que `tour` radians par seconde : un écart au dernier moment l'esquive.
+export function guider(v, p, cible, tour, dt) {
+  const vit = v.length(); t1.copy(cible).sub(p).normalize(); t2.copy(v).divideScalar(vit)
+  const a = t2.angleTo(t1); if (a < 1e-4) return a
+  t3.copy(t2).cross(t1); if (t3.lengthSq() < 1e-8) t3.copy(Y); v.applyAxisAngle(t3.normalize(), Math.min(a, tour * dt)); return a
 }
 
 // ---------------------------------------------------------------- pantin (chute du pilote)
@@ -27,7 +35,8 @@ const LONGUEURS = [0.5, 0.26, 0.2, 0.2, 0.4, 0.1, 0.1, 0.2, 0.5, 0.5, 0.58, 0.58
 export class Pantin {
   constructor(joints, vitesse) {
     this.p = joints.map((j) => j.clone())
-    this.avant = joints.map((j, i) => j.clone().addScaledVector(vitesse, -1 / 120).add(t1.set(Math.sin(i * 7), Math.sin(i * 5), Math.sin(i * 3)).multiplyScalar(0.012)))
+    // Le haut du corps part plus vite que le bassin : on bascule par-dessus le guidon.
+    this.avant = joints.map((j, i) => j.clone().addScaledVector(vitesse, -(1 + borne(j.y - joints[0].y, -0.6, 0.8) * 0.28) / 120).add(t1.set(Math.sin(i * 7), Math.sin(i * 5), Math.sin(i * 3)).multiplyScalar(0.012)))
   }
   pas(dt, cible) {
     let mouvement = 0
@@ -45,10 +54,30 @@ export class Pantin {
     }
     for (let i = 0; i < this.p.length; i++) {
       const p = this.p[i], sol = hauteur(p.x, p.z) + (i === 2 ? 0.2 : 0.1)
-      if (p.y < sol) { p.y = sol; const a = this.avant[i]; a.x = melange(a.x, p.x, 0.09); a.z = melange(a.z, p.z, 0.09); a.y = p.y }
+      if (p.y < sol) { p.y = sol; const a = this.avant[i], chute = Math.min(0, p.y - a.y); a.x = melange(a.x, p.x, 0.07); a.z = melange(a.z, p.z, 0.07); a.y = p.y + (chute < -0.02 ? chute * 0.3 : 0) } // petit rebond
     }
     return mouvement / this.p.length / dt
   }
+}
+
+// Les deux roues touchent le sol : hauteur du point d'appui de la moto et pente sous elle, pour qu'aucune roue n'entre dans une rampe.
+const EMP = 0.74, g3 = V()
+function appui(x, z, f, out) {
+  const l = Math.hypot(f.x, f.z) || 1, fx = f.x / l, fz = f.z / l, hC = hauteur(x, z); let av = hauteur(x + fx * EMP, z + fz * EMP), ar = hauteur(x - fx * EMP, z - fz * EMP)
+  if (av < 2 * hC - ar - 0.3) av = 2 * hC - ar; else if (ar < 2 * hC - av - 0.3) ar = 2 * hC - av // une roue au-dessus du vide
+  const p = (av - ar) / (2 * EMP), d = (hauteur(x + fz * 0.4, z - fx * 0.4) - hauteur(x - fz * 0.4, z + fx * 0.4)) / 0.8
+  out.set(-(p * fx + d * fz), 1, -(p * fz - d * fx)).normalize()
+  return Math.max(hC, (av + ar) / 2)
+}
+// Un flanc trop raide pour y monter (dos d'un tremplin, bord d'un module), à moins d'un mètre devant.
+function mur(c, v, out) {
+  const l = Math.hypot(v.x, v.z); if (l < 0.5) return false
+  const dx = v.x / l, dz = v.z / l, bas = c.y - GARDE, h2 = hauteur(c.x + dx * 0.95, c.z + dz * 0.95); if (h2 < bas + 0.55) return false
+  const h1 = hauteur(c.x + dx * 0.55, c.z + dz * 0.55), h0 = hauteur(c.x + dx * 0.2, c.z + dz * 0.2)
+  if (Math.max(h2 - h1, h1 - h0) < 0.85) return false // moins de 65° : ça se monte
+  const e = 0.3, x = c.x + dx * (h2 - h1 > h1 - h0 ? 0.75 : 0.38), z = c.z + dz * (h2 - h1 > h1 - h0 ? 0.75 : 0.38)
+  out.set(hauteur(x - e, z) - hauteur(x + e, z), 0, hauteur(x, z - e) - hauteur(x, z + e)); if (out.lengthSq() < 1e-6) out.set(-dx, 0, -dz); out.normalize()
+  return v.dot(out) < 0
 }
 
 // ---------------------------------------------------------------- la moto et son pilote
@@ -63,11 +92,11 @@ export class Pilote {
   placer(x, z, cap) {
     this.c.set(x, hauteur(x, z) + GARDE, z); this.v.set(0, 0, 0); this.w.set(0, 0, 0); this.q.setFromAxisAngle(Y, cap)
     this.mode = 'roule'; this.t = 0; this.immunite = 2; this.stabilite = 1; this.turbo = 0; this.charge = 0; this.regime = 0; this.etoile = 0; this.bouclier = 0; this.ralenti = 0
-    this.direction = 0; this.pose = 0; this.retour = 0; this.rail = null; this.pasDeRail = 0; this.zone = null; this.derniere = ''; this.pied.copy(this.c); this.capPied = cap; this.course = 0
+    this.direction = 0; this.pose = 0; this.retour = 0; this.rail = null; this.pasDeRail = 0; this.zone = null; this.derniere = ''; this.nStyle = 0; this.chaine = 0; this.tChaine = 0; this.vues = []; this.pied.copy(this.c); this.capPied = cap; this.course = 0
     this.debutVol()
   }
   debutVol() {
-    this.tours = { x: 0, y: 0, z: 0 }; this.tPose = [0, 0, 0, 0, 0, 0, 0, 0]; this.enSelleDans = 0; this.tWhip = 0; this.furie = null; this.furieFaite = null; this.tAir = 0; this.tGrind = this.tGrind && this.mode === 'grind' ? this.tGrind : 0
+    this.tours = { x: 0, y: 0, z: 0 }; this.tPose = [0, 0, 0, 0, 0, 0, 0, 0]; this.enSelleDans = 0; this.tMele = 0; this.enStyle = false; this.stylePret = false; this.furie = null; this.furieFaite = null; this.tAir = 0; this.tGrind = this.tGrind && this.mode === 'grind' ? this.tGrind : 0
     this.depart = this.depart ?? V(); this.depart.copy(this.c); this.zoneVol = dansParc(this.c.x, this.c.z) ? 'parc' : 'montagne'
     this.verrou = { pitch: null, yaw: null, roll: null, special: null }
   }
@@ -77,8 +106,10 @@ export class Pilote {
     if (!this.surMoto) return
     this.pantin = new Pantin(this.joints(), t3.copy(this.v).multiplyScalar(0.85).add(t2.set(0, 2.2, 0)).clone())
     this.mode = 'chute'; this.t = 0; this.pose = 0; this.furie = null; this.mana = Math.max(0, this.mana - 0.3); this.rail = null; this.tGrind = 0; this.charge = 0; this.turbo = 0; this.calme = 0
-    this.w.set((Math.sin(this.c.x * 9) * 3), Math.sin(this.c.z * 7) * 3, 4)
-    this.v.multiplyScalar(0.7)
+    this.chaine = 0; this.tChaine = 0; this.vues = []
+    const l = Math.min(1, this.v.length() / 25) // plus on allait vite, plus la moto part en tonneaux
+    this.w.set(3 + 7 * l, Math.sin(this.c.z * 7) * 4, Math.sin(this.c.x * 9) * 6 * l + 2)
+    this.v.multiplyScalar(0.75)
     this.signaler('chute', { par, voiture })
   }
   // Un rival nous frappe : `genre` 0 = coup de poing, 1 = coup de pied.
@@ -109,7 +140,10 @@ export class Pilote {
     if (this.temps !== null) { this.temps += dt; if (this.immunite <= 0 && this.etoile <= 0 && this.mode !== 'chute' && this.mode !== 'monte') this.traverser() }
     if (this.mode === 'chute' || this.mode === 'debout') return this.aTerre(dt, e)
     if (this.mode === 'monte') return this.remonter(dt)
-    this.direction += (e.dir - this.direction) * (1 - Math.exp(-10 * dt))
+    if (this.mode === 'roule' && this.tChaine > 0 && (this.tChaine -= dt) <= 0) { this.chaine = 0; this.vues = [] }
+    // Le guidon suit plus doucement à grande vitesse, et revient au centre plus vite qu'il ne s'en écarte.
+    const vif = melange(11, 6.5, Math.min(1, this.v.length() / VMAX)) * (Math.abs(e.dir) < Math.abs(this.direction) ? 1.35 : 1)
+    this.direction += (e.dir - this.direction) * (1 - Math.exp(-vif * dt))
     if (e.nitro && this.nitro >= 1 && this.turbo <= 0) { this.nitro--; this.turbo = 2.6; this.signaler('nitro') }
     this.turbo = Math.max(0, this.turbo - dt)
     this.regime += ((e.gaz ? 0.55 + 0.45 * Math.min(1, this.v.length() / VMAX) : Math.min(0.6, this.v.length() / VMAX * 0.6)) - this.regime) * (1 - Math.exp(-7 * dt))
@@ -135,8 +169,7 @@ export class Pilote {
 
   rouler(dt, e) {
     const { c, v, q } = this
-    normale(c.x, c.z, n, 0.55)
-    const f = this.avant.copy(Z).applyQuaternion(q); f.addScaledVector(n, -f.dot(n)).normalize()
+    const f = this.avant.copy(Z).applyQuaternion(q); appui(c.x, c.z, f, n); f.addScaledVector(n, -f.dot(n)).normalize()
     let s = v.dot(f)
     const adherence = piste(c.x, c.z) > 0.4 || dansParc(c.x, c.z) ? 8 : 5.5
     if (this.retour > 0) { // réception en marche arrière : la moto pivote toute seule
@@ -157,28 +190,36 @@ export class Pilote {
       if (!e.gaz && !e.frein) { const l = v.length(); if (l > 1e-3) v.multiplyScalar(Math.max(0, l - (l < 3 ? 6.5 : 1.6) * dt) / l) }
     }
     if (e.saut) this.charge = Math.min(1, this.charge + dt / 0.5)
-    else if (this.charge > 0) { v.addScaledVector(n, 3.2 + 4 * this.charge); c.addScaledVector(n, 0.06); this.signaler('saut'); this.charge = 0; return this.decoller() }
+    else if (this.charge > 0) { v.addScaledVector(n, 3.5 + 4.3 * this.charge); c.addScaledVector(n, 0.06); this.signaler('saut'); this.charge = 0; return this.decoller() }
     v.y -= GRAVITE * dt
     const vn = v.dot(n)
     if (vn < 0) v.addScaledVector(n, -vn)
+    if (this.buter()) return
     c.addScaledVector(v, dt)
     // Le sol se dérobe (lèvre d'un tremplin, crête) : la moto s'envole.
-    normale(c.x, c.z, n, 0.55)
-    const ecart = (c.y - hauteur(c.x, c.z)) * n.y - GARDE, fuite = v.dot(n)
+    const sol = appui(c.x, c.z, f, n), ecart = (c.y - sol) * n.y - GARDE, fuite = v.dot(n)
     if (fuite < -11 && n.y < 0.55) return this.tomber()
-    if (ecart > 0.02 && (fuite > 1.1 || ecart > 0.16)) return this.decoller()
+    if (ecart > 0.02 && (fuite > 1.4 || ecart > 0.2)) return this.decoller()
     c.addScaledVector(n, -ecart)
-    if (Math.abs(fuite) < 1.1 || fuite < 0) v.addScaledVector(n, -fuite)
+    if (Math.abs(fuite) < 1.4 || fuite < 0) v.addScaledVector(n, -fuite)
     f.addScaledVector(n, -f.dot(n)).normalize()
     // Le corps suit le cap tout de suite et la pente un peu plus doucement.
-    t3.copy(Y).applyQuaternion(q).lerp(n, 1 - Math.exp(-15 * dt)).normalize()
+    t3.copy(Y).applyQuaternion(q).lerp(n, 1 - Math.exp(-13 * dt)).normalize()
     base(f, t3, q)
     this.w.set(0, 0, 0)
   }
 
+  // Contre un flanc vertical : on rebondit, ou on tombe si on arrive vite et de face.
+  buter() {
+    if (!mur(this.c, this.v, g3)) return false
+    const vn = -this.v.dot(g3); if (vn > 11) { this.v.addScaledVector(g3, vn * 1.3); this.tomber(); return true }
+    this.v.addScaledVector(g3, vn * 1.25); if (vn > 3) this.signaler('choc', { choc: vn }); return false
+  }
+
   decoller() { this.mode = 'air'; this.debutVol() }
 
-  // Une touche déjà enfoncée au décollage ne lance pas de figure : il faut la relâcher puis réappuyer.
+  // Une touche qui sert aussi à conduire (gaz, frein), déjà enfoncée au décollage, ne lance pas de figure : il faut la relâcher puis réappuyer.
+  // Le stick ne sert pas à conduire en avant ou en arrière : il n'est jamais bloqué.
   axe(nom, val) {
     if (this.verrou[nom] === null) this.verrou[nom] = Math.abs(val) > 0.3 ? Math.sign(val) : 0
     if (this.verrou[nom] && Math.sign(val) === this.verrou[nom] && Math.abs(val) > 0.3) return 0
@@ -191,18 +232,25 @@ export class Pilote {
     this.tAir += dt
     v.y -= GRAVITE * dt
     if (this.turbo > 0) { t3.set(v.x, 0, v.z).normalize(); v.addScaledVector(t3, 9 * dt) }
+    if (this.buter()) return
     c.addScaledVector(v, dt)
     const special = this.axe('special', e.saut ? 1 : 0)
     if (special && !this.furie && !this.furieFaite && this.mana >= 1) this.lancerFurie(e)
     if (this.furie) return this.jouerFurie(dt)
-    const pitch = this.axe('pitch', e.pitch), yaw = this.axe('yaw', e.vrille), roll = this.axe('roll', e.roll)
-    // Les côtés : la moto se penche et dérive un peu de ce côté.
+    const touche = this.axe('pitch', e.pitch), stick = this.tAir > 0.1 ? e.stick ?? 0 : 0, pitch = Math.abs(stick) > Math.abs(touche) ? stick : touche, cle = this.axe('yaw', e.vrille), sy = this.tAir > 0.3 ? e.stickY ?? 0 : 0, yaw = Math.abs(sy) > Math.abs(cle) ? sy : cle, roll = this.axe('roll', e.roll)
+    // Les côtés : la moto dérive un peu de ce côté.
     t2.copy(Z).applyQuaternion(q).setY(0); if (t2.lengthSq() > 0.05) { t2.normalize(); v.x += t2.z * e.dir * 4.5 * dt; v.z -= t2.x * e.dir * 4.5 * dt }
-    if (Math.abs(e.dir) > 0.5 && this.tAir > 0.3) this.tWhip += dt
-    const k = 1 - Math.exp(-7 * dt)
-    this.pose = this.tAir > 0.15 ? e.pose : 0
+    // Juste avant de toucher, si la moto est presque droite, elle finit de se redresser même si la touche est encore tenue.
+    const h0 = c.y - GARDE - hauteur(c.x, c.z), bientot = v.y < 0 && h0 < -v.y * 0.28 && t1.copy(Y).applyQuaternion(q).y > 0.35
+    const k = 1 - Math.exp(-6.5 * dt)
+    // Une seule touche pour les figures de style : chaque nouvel appui en donne une autre.
+    if (!e.style) this.stylePret = true; else if (this.stylePret) { this.stylePret = false; this.enStyle = true; this.nStyle = this.nStyle % 6 + 1 }
+    if (!e.style) this.enStyle = false
+    const pose = this.enStyle ? this.nStyle : e.pose ?? 0
+    this.pose = this.tAir > 0.12 && !bientot ? pose : 0
     if (this.pose) { this.tPose[this.pose] += dt; this.enSelleDans = POSES[this.pose][2] } else this.enSelleDans -= dt
-    if (Math.abs(pitch) + Math.abs(yaw) + Math.abs(roll) > 0.15) {
+    if ([pitch, yaw, roll, this.pose].filter((x) => Math.abs(x) > 0.3).length > 1) this.tMele += dt // plusieurs figures en même temps
+    if (!bientot && Math.abs(pitch) + Math.abs(yaw) + Math.abs(roll) > 0.15) {
       w.x += (pitch * 6.9 - w.x) * k; w.y += (yaw * 7.4 - w.y) * k; w.z += (-roll * 7.4 - w.z) * k
     } else {
       // Touches lâchées : la moto se remet dans l'axe de la réception.
@@ -217,7 +265,7 @@ export class Pilote {
       if (q1.w < 0) q1.set(-q1.x, -q1.y, -q1.z, -q1.w)
       const angle = 2 * Math.acos(Math.min(1, q1.w)), sin = Math.sqrt(1 - q1.w * q1.w) || 1
       if (angle < 2.1 && sin > 1e-4) { const g = Math.min(6, angle * 5.5) / sin; t3.set(q1.x * g, q1.y * g, q1.z * g); w.lerp(t3, 1 - Math.exp(-9 * dt)) }
-      else w.multiplyScalar(Math.exp(-0.6 * dt))
+      else { const l = w.length(); if (l > 1.5) w.multiplyScalar(1 + (Math.max(l, 5.8) / l - 1) * (1 - Math.exp(-6 * dt))) } // figure lancée : elle va au bout de son tour
     }
     this.tours.x += w.x * dt; this.tours.y += w.y * dt; this.tours.z += w.z * dt
     const a = w.length() * dt
@@ -232,7 +280,7 @@ export class Pilote {
   }
 
   lancerFurie(e) {
-    const f = FURIES[e.pitch < -0.4 ? 'arriere' : e.pitch > 0.4 ? 'avant' : Math.abs(e.dir) > 0.4 ? 'cote' : 'neutre'], h = Math.max(0, this.c.y - hauteur(this.c.x, this.c.z))
+    const p = e.pitch || e.stick || 0, f = FURIES[p < -0.4 ? 'arriere' : p > 0.4 ? 'avant' : Math.abs(e.dir) > 0.4 ? 'cote' : 'neutre'], h = Math.max(0, this.c.y - hauteur(this.c.x, this.c.z))
     const reste = (this.v.y + Math.sqrt(Math.max(0, this.v.y ** 2 + 2 * GRAVITE * h))) / GRAVITE
     this.furie = { nom: f[0], axe: f[1] === 'x' ? X : f[1] === 'y' ? Y : Z, angle: f[2] * TAU, pose: f[3], duree: borne(reste * 0.75, 1, 1.9), t: 0, q: this.q.clone() }
     this.mana = 0; this.signaler('furie', { nom: f[0] })
@@ -253,7 +301,8 @@ export class Pilote {
     const f = this.avant.copy(Z).applyQuaternion(q); f.addScaledVector(n, -f.dot(n)).normalize()
     t3.copy(v).addScaledVector(n, -v.dot(n))
     const vit = t3.length(), axe = vit > 1 ? t3.dot(f) / vit : 1
-    const rate = haut < 0.57 || (this.tAir > 0.3 && vit > 7 && Math.abs(axe) < 0.55) || this.furie || (this.enSelleDans > 0 && this.tAir > 0.4) || impact > 46 || (n.y < 0.5 && impact > 13)
+    const droite = t1.copy(Y).applyQuaternion(q).y > 0.75 && impact < 13 // moto droite, à petite vitesse contre une pente raide : ça passe
+    const rate = (haut < 0.57 && !droite) || (this.tAir > 0.3 && vit > 7 && Math.abs(axe) < 0.55) || this.furie || (this.enSelleDans > 0 && this.tAir > 0.4) || impact > 46 || (n.y < 0.5 && impact > 13)
     if (rate) return this.tomber()
     v.addScaledVector(n, impact)
     if (impact > 3) this.signaler('pose', { impact })
@@ -262,29 +311,38 @@ export class Pilote {
     this.mode = 'roule'; this.pose = 0
   }
 
+  // Ce que contient le saut en cours : noms des figures, points, et combien elles comptent dans le combo.
+  bilan() {
+    const tr = this.tours, noms = [], genres = [], fois = (nb, nom) => (nb === 1 ? nom : nb === 2 ? `Double ${nom}` : nb === 3 ? `Triple ${nom}` : `${nom} ×${nb}`)
+    const complet = (a) => Math.floor((Math.abs(a) + 1.3) / TAU), demi = Math.floor((Math.abs(tr.y) + 0.8) / Math.PI)
+    let pts = 0, nb = 0
+    const ajouter = (genre, nom, p, n = 1) => { genres.push(genre); noms.push(nom); pts += p; nb += n }
+    const saltos = complet(tr.x), tonneaux = complet(tr.z), sens = tr.x < 0 ? 'Backflip' : 'Frontflip'
+    if (this.furieFaite) ajouter('Furie', this.furieFaite, PTS_FURIE)
+    if (saltos) ajouter(sens, fois(saltos, sens), (tr.x < 0 ? 500 : 600) * saltos * (1 + 0.25 * (saltos - 1)), saltos)
+    if (demi) ajouter('Vrille', `Vrille ${demi * 180}`, 210 * demi * (1 + 0.1 * (demi - 1)), Math.max(1, demi >> 1))
+    if (tonneaux) ajouter('Tonneau', fois(tonneaux, 'Tonneau'), 550 * tonneaux * (1 + 0.25 * (tonneaux - 1)), tonneaux)
+    for (let i = 1; i < 7; i++) if (this.tPose[i] > 0.25) ajouter(POSES[i][0], POSES[i][0], POSES[i][1] * this.tPose[i])
+    if (this.tGrind > 0.2) ajouter('Grind', 'Grind', 260 * this.tGrind)
+    // Refaire tout de suite la même chose ne fait pas grandir l'enchaînement.
+    const total = this.chaine && genres.length && genres.every((g) => this.vues.includes(g)) ? Math.max(this.chaine, nb) : this.chaine + nb
+    return { noms, genres, pts, nb, total }
+  }
+
   // Les points d'un saut, tombés seulement si la réception est bonne.
   compter(propre) {
-    const tr = this.tours, noms = [], fois = (nb, nom) => (nb === 1 ? nom : nb === 2 ? `Double ${nom}` : nb === 3 ? `Triple ${nom}` : `${nom} ×${nb}`)
-    const complet = (a) => Math.floor((Math.abs(a) + 1.3) / TAU), demi = Math.floor((Math.abs(tr.y) + 0.8) / Math.PI)
-    let pts = 0
-    const saltos = complet(tr.x), tonneaux = complet(tr.z)
-    if (saltos) { noms.push(fois(saltos, tr.x < 0 ? 'Backflip' : 'Frontflip')); pts += (tr.x < 0 ? 500 : 600) * saltos * (1 + 0.25 * (saltos - 1)) }
-    if (demi) { noms.push(`Vrille ${demi * 180}`); pts += 210 * demi * (1 + 0.1 * (demi - 1)) }
-    if (tonneaux) { noms.push(fois(tonneaux, 'Tonneau')); pts += 550 * tonneaux * (1 + 0.25 * (tonneaux - 1)) }
-    for (let i = 1; i < 7; i++) if (this.tPose[i] > 0.25) { noms.push(POSES[i][0]); pts += POSES[i][1] * this.tPose[i] }
-    if (this.tWhip > 0.45) { noms.push('Whip'); pts += 170 * this.tWhip }
-    if (this.furieFaite) { noms.unshift(this.furieFaite); pts += PTS_FURIE }
-    if (this.tGrind > 0.2) { noms.push('Grind'); pts += 260 * this.tGrind }
-    const figures = noms.length
+    const { noms, genres, total, ...b } = this.bilan(), figures = noms.length; let { pts } = b
     if (this.tAir > 1.2) { pts += 110 * (this.tAir - 0.8); if (!figures) noms.push('Grand saut') }
     const dist = Math.hypot(this.c.x - this.depart.x, this.c.z - this.depart.z)
     if (dist > 60) { noms.push(`${Math.round(dist)} m`); pts += dist * 4 }
     this.tGrind = 0
     if (pts < 60) return
-    const bonus = []
-    if (figures > 1) { pts *= 1 + 0.25 * (figures - 1); bonus.push(`combo ×${(1 + 0.25 * (figures - 1)).toString().replace('.', ',')}`) }
+    const bonus = [], fr = (x) => String(x).replace('.', ',')
     if (figures) {
-      const cle = noms.filter((x) => !x.endsWith(' m')).join()
+      const cle = genres.join()
+      this.chaine = total; this.tChaine = TENIR; this.vues = genres
+      const m = multiplier(total); if (m > 1) { pts *= m; bonus.push(`combo ${total} figures ×${fr(m)}`) }
+      if (this.tMele > 0.3) { pts *= 1.25; bonus.push('en même temps ×1,25') }
       if (cle === this.derniere) { pts *= 0.6; bonus.push('déjà vu ×0,6') }
       this.derniere = cle
       if (this.zone && this.zone !== this.zoneVol) { pts *= 1.5; bonus.push(this.zoneVol === 'parc' ? 'montagne → parc ×1,5' : 'parc → montagne ×1,5') }
@@ -348,6 +406,7 @@ export class Pilote {
       const d = o.rayon + 0.45 - Math.hypot(c.x - o.x, c.z - o.z)
       c.addScaledVector(t3, d); if (vn < 0) v.addScaledVector(t3, -vn * 1.3)
     }
+    if (this.mode !== 'grind' && this.barrer(dt)) return
     if (this.immunite > 0) return
     for (const r of rivaux) {
       if (!r.surMoto || r.immunise) continue
@@ -364,6 +423,20 @@ export class Pilote {
       this.stabilite -= Math.min(0.3, choc * 0.02)
       if (this.stabilite <= 0) return this.tomber(r.id)
     }
+  }
+
+  // Les rails sont solides : on grinde dessus en sautant, on ne passe pas au travers.
+  barrer(dt) {
+    const { c, v } = this
+    for (const r of RAILS) {
+      const dx = r.b[0] - r.a[0], dz = r.b[2] - r.a[2], L = Math.hypot(dx, dz), nx = dz / L, nz = -dx / L, px = c.x - r.a[0], pz = c.z - r.a[2], s = (px * dx + pz * dz) / (L * L); if (s < -0.01 || s > 1.01) continue
+      const d = px * nx + pz * nz, vn = v.x * nx + v.z * nz, avant = d - vn * dt, marge = r.gros ? 0.75 : 0.42; if (Math.abs(d) > marge && d * avant > 0) continue
+      const dessus = r.a[1] + (r.b[1] - r.a[1]) * s, bas = c.y - GARDE; if (bas > dessus - 0.2 || c.y + 0.75 < dessus - (r.gros ? 0.84 : 0.1)) continue
+      const cote = Math.sign(avant) || 1, choc = -vn * cote; c.x += nx * (cote * marge - d); c.z += nz * (cote * marge - d); if (choc <= 0) continue
+      if (choc > 15) { v.x += nx * cote * choc * 1.2; v.z += nz * cote * choc * 1.2; this.tomber(); return true }
+      v.x += nx * cote * choc * 1.2; v.z += nz * cote * choc * 1.2; if (choc > 3) this.signaler('choc', { choc })
+    }
+    return false
   }
 
   // ---- à terre, puis à pied jusqu'à la moto

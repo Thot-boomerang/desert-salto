@@ -1,7 +1,7 @@
 // node test.mjs : vérifie la conduite, les figures, les chutes et le retour sur la moto.
 import assert from 'node:assert/strict'
 import * as THREE from './vendor/three.module.js'
-import { Pilote, ARTICULATIONS } from './js/physique.js'
+import { Pilote, ARTICULATIONS, guider, multiplier } from './js/physique.js'
 import { MEGAS, RAILS, OBJETS, DEPARTS, hauteur, MONTAGNES, VOITURES, placeVoiture, DECORS, TREMPLINS, CAISSES, obstacleProche, placeObjet } from './js/monde.js'
 
 const rien = { vrille: 0, gaz: 0, frein: 0, dir: 0, pitch: 0, roll: 0, saut: false, nitro: false, pose: 0, camera: 0 }
@@ -25,7 +25,7 @@ for (const [i, m] of MEGAS.entries()) { // chaque méga tremplin envoie loin, et
   console.log(`méga ${i} : vol ${vol.toFixed(1)} s, ${p.v.length().toFixed(0)} m/s, ${p.mode}, ${p.ev.map(([n, d]) => n + (d?.pts ?? '')).join(' ')}`)
   assert.ok(vol > 2.5); assert.equal(p.mode, 'roule')
 }
-for (const [nom, e, attendu] of [['arrière', { pitch: -1 }, 'Backflip'], ['avant', { pitch: 1 }, 'Frontflip'], ['vrille', { vrille: 1 }, 'Vrille 360'], ['tonneau', { roll: 1 }, 'Tonneau'], ['superman', { pose: 1 }, 'Superman'], ['poirier', { pose: 4 }, 'Poirier'], ['penché', { dir: 1 }, 'Whip']]) {
+for (const [nom, e, attendu] of [['arrière', { pitch: -1 }, 'Backflip'], ['avant', { pitch: 1 }, 'Frontflip'], ['vrille', { vrille: 1 }, 'Vrille 360'], ['tonneau', { roll: 1 }, 'Tonneau'], ['superman', { pose: 1 }, 'Superman'], ['poirier', { pose: 4 }, 'Poirier'], ['style', { style: true }, 'Superman'], ['stick de côté', { stickY: 1 }, 'Vrille 360']]) {
   const p = nouveau(), m = MEGAS[1]; p.placer(m.x + m.dx * 2, m.z + m.dz * 2, cap(m))
   avancer(p, 12, { gaz: 1 }, () => p.mode === 'air' && Math.hypot(p.c.x - m.x, p.c.z - m.z) > 90)
   avancer(p, 0.1, {}); avancer(p, 0.98, e); avancer(p, 8, {}, () => p.mode !== 'air')
@@ -87,6 +87,38 @@ assert.ok(OBJETS.every((o) => Number.isFinite(o.y) && !obstacleProche(o.x, o.y, 
 { // armes : 8 balles d'affilée ou une roquette font tomber, 4 balles non ; à terre on ne se fait pas mitrailler
   for (const [genre, nb, mode] of [[2, 4, 'roule'], [2, 9, 'chute'], [3, 1, 'chute']]) { const p = nouveau(); p.placer(-58, 0, 0); p.immunite = 0; for (let i = 0; i < nb; i++) { p.encaisser('x', genre, 1, 0); avancer(p, 0.09, {}) } assert.equal(p.mode, mode, `${nb} coups de genre ${genre}`) }
   const p = nouveau(); p.mode = 'debout'; p.immunite = 0; p.encaisser('x', 2, 1, 0); assert.equal(p.mode, 'debout')
+}
+{ // le stick poussé en avant AVANT le décollage lance quand même le salto avant ; la touche des gaz tenue, non
+  for (const [avant, e, attendu] of [[{ gaz: 1, stick: 1 }, { stick: 1 }, 'Frontflip'], [{ gaz: 1, stick: -1 }, { stick: -1 }, 'Backflip'], [{ gaz: 1, pitch: 1 }, { gaz: 1, pitch: 1 }, null]]) {
+    const p = nouveau(), m = MEGAS[1]; p.placer(m.x + m.dx * 70, m.z + m.dz * 70, cap(m)); p.v.set(m.dx * 36, 0, m.dz * 36)
+    avancer(p, 5, avant, () => p.mode === 'air' && Math.hypot(p.c.x - m.x, p.c.z - m.z) > 90); avancer(p, 1.06, e); avancer(p, 8, {}, () => p.mode !== 'air')
+    const f = p.ev.filter(([n]) => n === 'figure').at(-1)?.[1]; assert.equal(p.mode, 'roule'); assert.equal(f.noms.find((x) => x.endsWith('flip')) ?? null, attendu)
+  }
+}
+{ // combos : plus il y a de figures, plus chacune rapporte ; ça s'enchaîne d'un saut à l'autre et une chute casse tout
+  assert.deepEqual([1, 2, 3, 4, 20].map(multiplier), [1, 1.5, 2, 2.5, 5])
+  const sauter = (p, e) => { const m = MEGAS[1]; p.placer(m.x + m.dx * 2, m.z + m.dz * 2, cap(m)); avancer(p, 12, { gaz: 1 }, () => p.mode === 'air' && Math.hypot(p.c.x - m.x, p.c.z - m.z) > 90); avancer(p, 0.1, {}); avancer(p, 0.98, e); avancer(p, 8, {}, () => p.mode !== 'air'); return p.ev.filter(([n]) => n === 'figure').at(-1)[1] }
+  const seul = sauter(nouveau(), { pitch: -1 }), p = nouveau(), mele = sauter(p, { pitch: -1, pose: 1 })
+  console.log(seul.pts, mele.pts, mele.noms, mele.bonus); assert.ok(mele.noms.includes('Backflip') && mele.noms.includes('Superman')); assert.ok(mele.pts > seul.pts * 1.7)
+  assert.equal(p.chaine, 2); p.tours = { x: 0, y: 6.3, z: 0 }; p.tPose.fill(0); assert.equal(p.bilan().total, 3); p.tours = { x: -6.3, y: 0, z: 0 }; assert.equal(p.bilan().total, 2, 'refaire la même chose')
+  avancer(p, 4, {}); assert.equal(p.chaine, 0, 'retombe'); p.chaine = 4; p.tomber(); assert.equal(p.chaine, 0)
+}
+{ // rampes, rails et poteaux sont solides
+  const essai = (x, z, cap, v, t = 1.2) => { const p = nouveau(); p.placer(x, z, cap); p.v.set(Math.sin(cap) * v, 0, Math.cos(cap) * v); let haut = 0; avancer(p, t, { gaz: 1 }, () => { haut = Math.max(haut, p.c.y); return p.mode === 'chute' }); return Object.assign(p, { haut }) }
+  assert.ok(essai(54, -10, Math.PI / 2, 8).c.x < 62, 'rail traversé'); assert.equal(essai(54, -10, Math.PI / 2, 25).mode, 'chute', 'rail à fond')
+  const dos = essai(24, -25, -Math.PI / 2, 9); assert.ok(dos.c.x > 16.9 && dos.haut < 2, 'dos du tremplin traversé')
+  assert.ok(essai(7.5, 58, 0, 9).c.z < 66, 'poteau traversé'); assert.ok(essai(-58, -7, Math.PI / 2, 20).mode !== 'chute', 'une rampe normale se monte')
+}
+{ // figure de style : une autre à chaque appui, et tenue avant le décollage elle ne part pas
+  const p = nouveau(); p.placer(-58, 0, 0); p.mode = 'air'; p.debutVol(); p.c.y += 60; const vues = []
+  avancer(p, 0.3, { style: true }); assert.equal(p.pose, 0); for (let i = 0; i < 3; i++) { avancer(p, 0.1, {}); avancer(p, 0.2, { style: true }); vues.push(p.pose) } assert.deepEqual(vues, [1, 2, 3])
+}
+{ // roquette guidée : elle touche qui roule tout droit, un écart au dernier moment l'esquive
+  const tirer = (esquive) => {
+    const p = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(0, 0, 50), c = new THREE.Vector3(6, 1, 55), vc = new THREE.Vector3(0, 0, 24); let min = 1e9
+    for (let i = 0; i < 480 && v.dot(c.clone().sub(p)) > 0; i++) { guider(v, p, c, 1.1, 1 / 120); p.addScaledVector(v, 1 / 120); if (esquive && c.distanceTo(p) < 24) vc.applyAxisAngle(new THREE.Vector3(0, 1, 0), 2.2 / 120); c.addScaledVector(vc, 1 / 120); min = Math.min(min, c.distanceTo(p)) } return min
+  }
+  console.log('roquette', tirer(false).toFixed(2), tirer(true).toFixed(2)); assert.ok(tirer(false) < 1.6); assert.ok(tirer(true) > 2)
 }
 console.log('tout est bon')
 

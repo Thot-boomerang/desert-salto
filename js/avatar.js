@@ -162,13 +162,14 @@ export class Avatar {
   constructor(scene, profil, numero = 1) {
     this.scene = scene; this.J = Array.from({ length: N }, () => V()); this.fige = this.J.map((j) => j.clone()); this.but = this.J.map((j) => j.clone())
     this.racine = new THREE.Group(); this.moto = new THREE.Group(); this.racine.add(this.moto); scene.add(this.racine)
-    this.numero = numero; this.mode = null; this.kPose = 0; this.poseVue = 0; this.tour = 0; this.enfonce = 0; this.vEnfonce = 0; this.phase = 0; this.transition = 1; this.penche = 0; this.qCorps = Q()
+    this.numero = numero; this.mode = null; this.kPose = 0; this.poseVue = 0; this.tour = 0; this.enfonce = 0; this.vEnfonce = 0; this.phase = 0; this.transition = 1; this.penche = 0; this.vPenche = 0; this.tangage = 0; this.vTangage = 0; this.acc = 0; this.vitAvant = 0; this.vyAvant = 0; this.mem = {}; this.qCorps = Q()
     // Ombre de contact : pose la moto au sol, et aide à viser la réception en l'air.
     texTache ??= toile(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(20,10,5,.95)'); g.addColorStop(0.5, 'rgba(20,10,5,.5)'); g.addColorStop(1, 'rgba(20,10,5,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64) })
     this.tache = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: texTache, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })); this.racine.add(this.tache)
     this.habiller(profil)
   }
   habiller(profil) {
+    for (const t of this.textures ?? []) t.dispose()
     this.moto.clear(); if (this.pilote) this.racine.remove(this.pilote); if (this.nom) this.racine.remove(this.nom)
     this.profil = profil
     const P = fabriquer(), couleur = new THREE.Color(MOTOS[profil.moto][1]), plastique = new THREE.MeshPhysicalMaterial({ color: couleur, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.18 }), tissu = std(couleur.clone().multiplyScalar(0.72), 0.92, 0, { side: THREE.DoubleSide }), an = profil.tete
@@ -194,10 +195,10 @@ export class Avatar {
     this.racine.add(this.pilote)
     const c = document.createElement('canvas').getContext('2d'); c.font = '700 44px Bahnschrift, "Arial Narrow", sans-serif'
     const l = Math.ceil(c.measureText(profil.nom).width) + 44
-    const t = toile(l, 64, (c) => { c.font = '700 44px Bahnschrift, "Arial Narrow", sans-serif'; c.fillStyle = 'rgba(18,13,10,.72)'; c.beginPath(); c.roundRect(0, 0, l, 64, 12); c.fill(); c.fillStyle = MOTOS[profil.moto][1]; c.fillRect(0, 56, l, 8); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(profil.nom, l / 2, 31) })
+    const t = toile(l, 64, (c) => { c.font = '700 44px Bahnschrift, "Arial Narrow", sans-serif'; c.fillStyle = 'rgba(18,13,10,.72)'; c.beginPath(); c.roundRect(0, 0, l, 64, 12); c.fill(); c.fillStyle = MOTOS[profil.moto][1]; c.fillRect(0, 56, l, 8); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(profil.nom, l / 2, 31) }); this.textures = [num, t]
     this.nom = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false })); this.nom.renderOrder = 10; this.nom.ratio = l / 64; this.racine.add(this.nom)
   }
-  retirer() { this.scene.remove(this.racine) }
+  retirer() { this.scene.remove(this.racine); for (const t of this.textures) t.dispose() }
   frapper(genre, cote) { this.coup = { genre, cote, t: 0 } }
 
   // e : { mode, c, q, v, direction, pose, pied, capPied, course, pantin?, charge, repos? }
@@ -206,19 +207,28 @@ export class Avatar {
       const avant = this.mode; this.mode = e.mode
       if (e.mode === 'chute') this.pantin = e.pantin ?? new Pantin(this.J, V().copy(e.v).add(V(0, 2.2, 0)))
       else if (avant && (e.mode === 'debout' || e.mode === 'monte')) { this.fige.forEach((f, i) => f.copy(this.J[i])); this.transition = 0 }
-      if (avant === 'air' && e.mode === 'roule') this.vEnfonce = -Math.min(2.6, 0.6 + (e.impact ?? 8) * 0.12)
+      if (avant === 'air' && e.mode === 'roule') this.vEnfonce = -Math.min(4, 0.9 + (e.impact ?? 8) * 0.17)
     }
     if (e.pantin && this.mode === 'chute') this.pantin = e.pantin
     // ---- moto
     const enSelle = e.mode !== 'chute' && e.mode !== 'debout', av = V(0, 0, 1).applyQuaternion(e.q), vit = e.v.dot(av)
-    this.vEnfonce += (-this.enfonce * 190 - this.vEnfonce * 15) * dt; this.enfonce = borne(this.enfonce + this.vEnfonce * dt, -0.16, 0.08)
-    const p = (e.mode === 'roule' && !e.repos ? -e.direction * Math.min(1, Math.abs(vit) / 14) * 0.62 : 0); this.penche += (p - this.penche) * (1 - Math.exp(-9 * dt))
+    // Suspension : elle s'écrase sur les bosses, les réceptions et quand on charge un saut, et se détend en l'air.
+    const ds = Math.min(dt, 1 / 60), choc = e.mode === 'roule' && !e.repos ? borne((e.v.y - this.vyAvant) / Math.max(dt, 1 / 144), -60, 60) : 0; this.vyAvant = e.v.y
+    const repos = e.mode === 'air' ? 0.075 : -0.12 * (e.charge ?? 0) - Math.min(0.035, Math.abs(this.penche) * 0.05)
+    this.vEnfonce += ((repos - this.enfonce) * 170 - this.vEnfonce * 11 - choc * 0.35) * ds; this.enfonce += this.vEnfonce * ds; if (this.enfonce < -0.2 || this.enfonce > 0.1) { this.enfonce = borne(this.enfonce, -0.2, 0.1); this.vEnfonce *= -0.2 }
+    // L'inclinaison et le tangage sont des ressorts : la moto a du poids, elle ne se couche ni ne se relève d'un coup.
+    const sol = e.mode === 'roule' && !e.repos, h1 = Math.min(dt, 1 / 40), p = sol ? -e.direction * Math.min(1, Math.abs(vit) / 17) * 0.7 : 0; this.vPenche += ((p - this.penche) * 85 - this.vPenche * 15) * h1; this.penche += this.vPenche * h1
+    this.acc += ((sol ? borne((vit - this.vitAvant) / dt, -30, 30) : 0) - this.acc) * (1 - Math.exp(-7 * dt)); this.vitAvant = vit
+    this.vTangage += ((borne(this.acc * 0.0075, -0.09, 0.15) - this.tangage) * 110 - this.vTangage * 14) * h1; this.tangage += this.vTangage * h1
     this.moto.quaternion.copy(e.q); this.moto.position.copy(e.c).addScaledVector(V(0, 1, 0).applyQuaternion(e.q), -GARDE - 0.025)
     const h = Math.max(0, e.c.y - hauteur(e.c.x, e.c.z) - GARDE), no = normale(e.c.x, e.c.z, V(), 0.5)
     base(V(av.x, 0, av.z).addScaledVector(no, 0.001), no, this.tache.quaternion); this.tache.position.set(e.c.x, hauteur(e.c.x, e.c.z) + 0.03, e.c.z)
     this.tache.scale.set(0.8 + Math.min(1.6, h * 0.12), 1, 2.3 + Math.min(1, h * 0.08)); this.tache.material.opacity = 0.62 - Math.min(0.3, h * 0.03)
     this.moto.quaternion.multiply(Q().setFromAxisAngle(V(0, 0, 1), this.penche))
-    this.corps.position.y = this.enfonce; this.train.rotation.y = e.direction * (e.mode === 'air' ? 0.25 : melange(0.5, 0.14, Math.min(1, Math.abs(vit) / 20)))
+    // Elle se cabre autour de la roue arrière, elle pique du nez autour de la roue avant.
+    const pz = this.tangage > 0 ? -0.72 : 0.74; this.moto.position.add(V(0, 0, pz).applyQuaternion(this.moto.quaternion)); this.moto.quaternion.multiply(Q().setFromAxisAngle(V(1, 0, 0), -this.tangage)); this.moto.position.sub(V(0, 0, pz).applyQuaternion(this.moto.quaternion))
+    this.corps.position.y = this.enfonce; this.pivot.position.y = 1.1 + this.enfonce; this.rAv.position.y = 0.35 - this.enfonce; // la fourche coulisse, les roues restent au sol
+    this.train.rotation.y = e.direction * (e.mode === 'air' ? 0.25 : melange(0.5, 0.14, Math.min(1, Math.abs(vit) / 20)))
     this.tour += (e.mode === 'air' ? Math.max(vit, e.gaz ? 24 : 0) : vit) * dt / RAV; this.rAv.rotation.x = this.rAr.rotation.x = this.tour
     this.moto.updateMatrixWorld(true)
     // ---- pilote
@@ -236,12 +246,13 @@ export class Avatar {
   }
   enSelle(dt, e, vit) {
     if (e.pose) this.poseVue = e.pose
-    this.kPose += ((e.pose ? 1 : 0) - this.kPose) * (1 - Math.exp(-13 * dt))
+    this.kPose += ((e.pose ? 1 : 0) - this.kPose) * (1 - Math.exp(-10 * dt))
     const actif = e.mode === 'air' || e.mode === 'grind' || Math.abs(vit) > 11 ? 1 : 0; this.leve = (this.leve ?? 0) + (actif - (this.leve ?? 0)) * (1 - Math.exp(-6 * dt))
     const A = POSTURES.assis, D = POSTURES.debout, F = POSTURES[this.poseVue] ?? {}, k = this.kPose, B = this.but
-    const pt = (c, defaut, tasse = 1) => { const o = V(...(A[c] ?? defaut)); if (D[c]) o.lerp(V(...D[c]), this.leve); if (F[c]) o.lerp(V(...F[c]), k); o.y += (this.enfonce * 1.5 - (e.charge ?? 0) * 0.16) * tasse; o.x -= e.direction * -0.06 * tasse; return o }
+    const pt = (c, defaut, tasse = 1) => { const o = V(...(A[c] ?? defaut)); if (D[c]) o.lerp(V(...D[c]), this.leve); if (F[c]) o.lerp(V(...F[c]), k); o.y += tasse ? this.enfonce * 1.5 - (e.charge ?? 0) * 0.16 : this.enfonce; o.x -= this.penche * -0.09 * o.y * tasse; o.z -= this.acc * 0.0035 * Math.max(0, o.y - 0.8) * tasse; const m = this.mem[c] ??= o.clone(); m.lerp(o, 1 - Math.exp(-(tasse || k > 0.02 ? 15 : 60) * dt)); return m.clone() } // le corps glisse d'une posture à l'autre
     const b = pt('b'), u = pt('u'), t = pt('t'), dir = this.train.rotation.y
     const guidon = (s) => [s * 0.38 + Math.sin(dir) * 0.02, 1.2, 0.35 - s * dir * 0.36], mg = pt('mg', guidon(1), 0), md = pt('md', guidon(-1), 0), pg = pt('pg', [0.2, 0.5, -0.08], 0), pd = pt('pd', [-0.2, 0.5, -0.08], 0)
+    const jambe = lisse(0.42, 0.75, Math.abs(this.penche)); if (jambe > 0 && !e.pose) (this.penche < 0 ? pg : pd).lerp(V(this.penche < 0 ? 0.52 : -0.52, 0.42, 0.42), jambe) // grand virage : la jambe sort
     if (this.coup) { const c = this.coup, f = Math.sin(Math.PI * Math.min(1, c.t * 1.15)), s = c.cote; if (c.genre) (s > 0 ? pg : pd).lerp(V(s * 0.95, 0.95, 0.1), f); else (s > 0 ? mg : md).lerp(V(s * 0.8, 1.55, 0.25), f); u.x += s * 0.08 * f }
     let M = this.moto.matrixWorld
     if (e.pose === 7) { // le pilote plane pendant que la moto tourne toute seule sous lui
@@ -274,7 +285,7 @@ export class Avatar {
     const u = V().copy(J[1]).sub(J[0]).normalize(), g = V().copy(J[3]).sub(J[4]).normalize(); base(g.cross(u).normalize(), u, this.torse.quaternion)
     this.torse.position.copy(J[0]); this.torse.scale.y = 0.5; this.gilet.position.copy(J[0]); this.gilet.quaternion.copy(this.torse.quaternion); this.gilet.scale.y = 0.5
     this.queue.position.set(0, -0.02, -0.12).applyQuaternion(this.torse.quaternion).add(J[0]); this.balance = (this.balance ?? 0) + 0.05; this.queue.quaternion.copy(this.torse.quaternion).multiply(Q().setFromEuler(new THREE.Euler(-1.05, Math.sin(this.balance) * 0.25, Math.sin(this.balance * 0.7) * 0.3)))
-    this.tete.position.copy(V(0, -0.045, 0.02).applyQuaternion(this.qCorps).add(J[2])); this.tete.quaternion.copy(this.qCorps)
+    this.tete.position.copy(V(0, -0.045, 0.02).applyQuaternion(this.qCorps).add(J[2])); this.tete.quaternion.copy(this.qCorps); if (this.mode === 'roule') this.tete.quaternion.multiply(Q().setFromEuler(new THREE.Euler(this.tangage * 0.7, -this.penche * 0.5, -this.penche * 0.55))) // la tête reste droite et regarde le virage
     for (const s of [0, 1]) {
       const p = J[13 + s], t = d.copy(J[11 + s]).sub(p).normalize()
       this.bottes[s].position.copy(p); base(this.mode === 'chute' ? V().copy(av).addScaledVector(t, 0.01) : av, this.mode === 'chute' ? t.clone() : V(0, 1, 0).applyQuaternion(this.qCorps).lerp(t, 0.25).normalize(), this.bottes[s].quaternion)
@@ -282,7 +293,7 @@ export class Avatar {
     }
     if (camera) {
       const l = camera.position.distanceTo(J[2]), h = borne(l * 0.034, 0.26, 9)
-      this.nom.position.copy(J[2]); this.nom.position.y += (this.profil.tete === 5 ? 0.86 : 0.62) + h * 0.6; const nc = l < 7 ? COUCHES : l < 14 ? 12 : l < 30 ? 6 : 0; for (const f of this.fourrures) { f.count = Math.min(nc, Avatar.couches); f.visible = nc > 0 } this.nom.scale.set(h * this.nom.ratio, h, 1)
+      this.nom.position.copy(J[2]); this.nom.position.y += (this.profil.tete === 5 ? 0.86 : 0.62) + h * 0.6; const nc = l < 9 ? COUCHES : l < 15 ? 9 : l < 28 ? 5 : 0; for (const f of this.fourrures) { f.count = Math.min(nc, Avatar.couches); f.visible = nc > 0 } this.nom.scale.set(h * this.nom.ratio, h, 1)
     }
   }
 }

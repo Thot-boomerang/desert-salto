@@ -69,18 +69,18 @@ h2 { font-size: 1.15rem; font-weight: 600 }
 #furie span { font: 400 1.25rem/1 Impact, var(--police); text-transform: uppercase }
 #furie i { display: block; height: 15px; margin-top: .3rem; transform: skewX(-18deg); background: linear-gradient(90deg, #ff8a1f, #ff3d6e) no-repeat rgba(26, 16, 11, .7); background-size: calc(var(--v, 0) * 100%) 100%; transition: background-size .25s }
 #furie em { display: block; font-style: normal; min-height: 1.5em; margin-top: .2rem }
-#furie.pleine i { animation: braise .5s infinite alternate } @keyframes braise { to { filter: brightness(1.7); box-shadow: 0 0 22px #ff5a3c } }
+#furie.pleine i { animation: braise .5s infinite alternate } @keyframes braise { to { opacity: .55 } }
 #figure.furie strong { font-size: 5rem; color: #ff5f7e }
-#conseil { bottom: 24% }
+#conseil { bottom: 24%; white-space: pre }
 #pause { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 1rem; background: rgba(16, 9, 8, .55); overflow-y: auto }
-.feuille { width: min(880px, 100%); padding: 1.4rem 1.8rem; background: rgba(26, 16, 11, .95); border-radius: 10px; font-size: .98rem }
+.feuille { width: min(720px, 100%); padding: 1.4rem 1.8rem; background: rgba(26, 16, 11, .95); border-radius: 10px; font-size: .98rem }
 .feuille h2 { font: 400 2.2rem/1 Impact, var(--police); text-transform: uppercase } .feuille p { color: var(--sable); margin: .2rem 0 .6rem }
 .feuille table { width: 100%; border-collapse: collapse } .feuille th { text-align: left; color: var(--sable); font-weight: 600; padding: .2rem .5rem .2rem 0 }
-.feuille td { padding: .2rem .5rem .2rem 0; border-top: 1px solid rgba(247, 234, 214, .1) } .feuille td:nth-child(2), .feuille td:nth-child(3) { color: #ffb48f } .feuille tr.titre td { color: #ffc46b; border: 0; padding-top: .55rem; font-weight: 700 }
+.feuille td { padding: .2rem .5rem .2rem 0; border-top: 1px solid rgba(247, 234, 214, .1) } .feuille td:nth-child(2) { color: #ffb48f } .feuille tr.titre td { color: #ffc46b; border: 0; padding-top: .55rem; font-weight: 700 }
 .actions { display: flex; gap: .6rem; margin-top: 1rem } .actions button { border-radius: 6px; padding: .5rem 1.1rem; white-space: nowrap } .actions button:not(.grand) { background: rgba(247, 234, 214, .14) }
 @media (prefers-reduced-motion: reduce) { #furie.pleine i { animation: none } }
-#pause { display: flex } #pause[hidden] { display: none } .feuille { margin: auto; font-size: .86rem; padding: 1rem 1.6rem }
-.feuille td, .feuille th { padding-block: .14rem } .feuille h2 { font-size: 1.7rem } .feuille p { margin: .1rem 0 .3rem } .actions { margin-top: .7rem }
+#pause { display: flex } #pause[hidden] { display: none } .feuille { margin: auto; font-size: 1rem; padding: 1rem 1.8rem }
+.feuille td, .feuille th { padding-block: .16rem } .feuille td:nth-child(2) { white-space: nowrap } .feuille h2 { font-size: 1.7rem } .feuille p { margin: .1rem 0 .3rem } .actions { margin-top: .7rem }
 /* Le pouvoir ramassé : il se plaque au milieu de l'écran, puis descend pour ne rien cacher. */
 #pouvoir { position: absolute; left: 50%; top: 46%; text-align: center; opacity: 0; white-space: nowrap; transform-origin: center }
 #pouvoir strong { display: block; font: 400 5rem/1 Impact, var(--police); text-transform: uppercase; color: var(--c); -webkit-text-stroke: 2px rgba(26, 16, 11, .75); text-shadow: 0 0 26px var(--c), 0 5px 0 rgba(26, 16, 11, .6) }
@@ -101,7 +101,19 @@ h2 { font-size: 1.15rem; font-weight: 600 }
 #reserve { position: absolute; right: 88px; bottom: -14px; width: 50px; height: 50px; padding: 6px; box-sizing: border-box; background: rgba(26, 16, 11, .85); border: 2px solid var(--os); border-radius: 10px } #reserve:empty { display: none }
 #reste { position: absolute; right: -4px; bottom: -14px; padding: .05rem .5rem; border-radius: 8px; background: var(--os); color: #2a160b; font: 400 1.7rem/1.2 Impact, var(--police); text-shadow: none } #reste:empty { display: none }
 #eclair, #encre { position: absolute; inset: 0; opacity: 0; pointer-events: none } #eclair { background: #fffbe0 } #eclair.vu { animation: eclair .7s } @keyframes eclair { 0%, 30% { opacity: .75 } 15% { opacity: .1 } 100% { opacity: 0 } }
-#encre { background: radial-gradient(circle at 24% 32%, #120a1e 0 11%, transparent 11.5%), radial-gradient(circle at 31% 47%, #120a1e 0 6%, transparent 6.5%), radial-gradient(circle at 63% 26%, #120a1e 0 13%, transparent 13.5%), radial-gradient(circle at 74% 44%, #120a1e 0 8%, transparent 8.500%), radial-gradient(circle at 50% 62%, #120a1e 0 9%, transparent 9.500%), radial-gradient(circle at 16% 68%, #120a1e 0 8%, transparent 8.500%), radial-gradient(circle at 84% 72%, #120a1e 0 10%, transparent 10.500%), radial-gradient(circle at 45% 18%, #120a1e 0 5%, transparent 5.500%) }
+#encre { background: center / cover no-repeat; visibility: hidden } #encre.vu { visibility: visible }
 #encre.vu { animation: encre 6s } @keyframes encre { 0% { opacity: 0; transform: scale(1.5) } 4%, 60% { opacity: .95; transform: none } 100% { opacity: 0; transform: translateY(60px) } }
 @media (prefers-reduced-motion: reduce) { #eclair.vu, #case.defile { animation: none } }
-#encre { filter: url(#tache) } #hud > svg { position: absolute }
+#eclair { visibility: hidden } #eclair.vu { visibility: visible }
+
+/* Combo en cours, à droite sous la case du pouvoir. */
+#combo { position: absolute; right: 1.4rem; top: 40%; width: 230px; text-align: right; opacity: 0; transition: opacity .2s } #combo.vu { opacity: 1 }
+#combo strong { display: block; font: 400 4rem/1 Impact, var(--police); color: #ffc46b } #combo.chaud strong { color: #ff5f7e; font-size: 5rem }
+#combo span { display: block; font-size: 1.05rem; min-height: 1.4em } #combo i { display: block; height: 6px; margin-top: .3rem; background: linear-gradient(currentColor, currentColor) right / calc(var(--v, 0) * 100%) 100% no-repeat rgba(26, 16, 11, .65); color: #ffc46b }
+/* La mire qui se resserre sur un rival. */
+#verrou { position: absolute; left: 0; top: 0; color: #ffd27a } #verrou.pris { color: #ff4030 }
+#verrou i { position: absolute; width: var(--t); height: var(--t); left: calc(var(--t) / -2); top: calc(var(--t) / -2); background: conic-gradient(from 0deg at 50% 50%, currentColor 0 0) 0 0 / 30% 4px, conic-gradient(currentColor 0 0) 0 0 / 4px 30%, conic-gradient(currentColor 0 0) 100% 0 / 30% 4px, conic-gradient(currentColor 0 0) 100% 0 / 4px 30%, conic-gradient(currentColor 0 0) 0 100% / 30% 4px, conic-gradient(currentColor 0 0) 0 100% / 4px 30%, conic-gradient(currentColor 0 0) 100% 100% / 30% 4px, conic-gradient(currentColor 0 0) 100% 100% / 4px 30%; background-repeat: no-repeat }
+#verrou span { position: absolute; top: calc(var(--t) / 2 + 6px); transform: translateX(-50%); white-space: nowrap; font-weight: 700 }
+#alerte { position: absolute; left: 50%; bottom: 31%; transform: translateX(-50%); display: flex; align-items: center; gap: .7rem; padding: .3rem 1rem; border-radius: 6px; background: rgba(150, 16, 8, .85); font: 400 1.7rem/1.2 Impact, var(--police); text-transform: uppercase } #alerte i { font-style: normal; color: #ffe04a }
+.duo { grid-template-columns: 1fr 1fr; margin: .5rem 0 } .duo button { background: none; padding: .4rem } .duo button[aria-pressed=true] { background: var(--os); color: var(--nuit) }
+#aide tr.titre td { color: #ffc46b; font-weight: 700; padding-top: .4rem } #aide td:first-child { white-space: normal; min-width: 6.5rem }

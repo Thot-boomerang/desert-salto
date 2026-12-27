@@ -37,8 +37,8 @@ export function creerPost(renderer, scene, camera) {
     void main(){
       vec2 c = uv_ - 0.5; float r2 = dot(c, c);
       vec3 col = texture2D(img, uv_).rgb;
-      { vec3 s = col; for (int i = 1; i < 6; i++) s += textureLod(img, uv_ - c * r2 * vit * float(i) * 0.05, 0.0).rgb; col = s / 6.0; } // flou de vitesse sur les bords
-      if (avecAO > 0.5) { float a = 0.0; for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) a += texture2D(tao, uv_ + (vec2(i, j) - 0.5) * px).r; a /= 16.0; col *= mix(vec3(0.16, 0.10, 0.16), vec3(1.0), a); }
+      if (vit > 0.01 && r2 > 0.03) { vec3 s = col; for (int i = 1; i < 6; i++) s += textureLod(img, uv_ - c * (r2 - 0.03) * vit * float(i) * 0.055, 0.0).rgb; col = s / 6.0; } // flou de vitesse sur les bords
+      if (avecAO > 0.5) { float a = 0.0; for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) a += texture2D(tao, uv_ + vec2(i, j) * px).r; a /= 4.0; col *= mix(vec3(0.16, 0.10, 0.16), vec3(1.0), a); }
       col += texture2D(halo, uv_).rgb * 0.085;
       col = aces(col * 1.22);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -51,7 +51,8 @@ export function creerPost(renderer, scene, camera) {
     }`, { img: u(image.texture), tao: u(ao.texture), halo: u(halos[0].texture), px: u(ao.texture ? new THREE.Vector2() : null), avecAO: u(1), vit: u(0), temps: u(0) })
 
   return {
-    ao: true,
+    ao: true, image,
+    lisser(n) { if (image.samples !== n) { image.samples = n; image.dispose() } },
     taille() {
       const t = renderer.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(8, t.x), h = Math.max(8, t.y)
       image.setSize(w, h); ao.setSize(w >> 1, h >> 1); mAO.uniforms.px.value.set(2 / w, 2 / h); mFin.uniforms.px.value.set(2 / w, 2 / h)

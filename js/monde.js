@@ -225,7 +225,12 @@ const casier = new Map(), cle = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(
   semer(ROCHERS, 170, 0.7, (r) => { const t = 0.6 + r() ** 3 * 4.2; return { t, rayon: t * 0.9, haut: t * 0.9, forme: Math.floor(r() * 4) } })
   semer(CACTUS, 230, 0.88, (r) => { const t = 0.7 + r() * 0.7; return { t, rayon: 0.35 * t, haut: 4 * t, forme: Math.floor(r() * 3) } })
   semer(BUISSONS, 700, 0.8, (r) => ({ t: 0.5 + r() * 0.8 }))
-  for (const o of [...ROCHERS, ...CACTUS, ...obstaclesDecors()]) { const c = cle(o.x, o.z); casier.has(c) ? casier.get(c).push(o) : casier.set(c, [o]) }
+  // Poteaux de l'arche et des projecteurs, pieds des pipelines : on s'y cogne aussi.
+  const poteau = (x, z, rayon, haut) => ({ x, z, y: hauteur(x, z), rayon, haut }), poteaux = []
+  for (const z of [-66, 66]) for (const x of [-7.5, 7.5]) poteaux.push(poteau(x, z, 0.24, 8))
+  for (const x of [-93, 0, 93]) for (const z of x ? [-63, 63] : [-66, 66]) poteaux.push(poteau(x, z, 0.2, 15))
+  for (const r of RAILS) if (r.gros) for (let i = 0; i <= 7; i++) { const s = melange(0.03, 0.97, i / 7), x = melange(r.a[0], r.b[0], s), z = melange(r.a[2], r.b[2], s); poteaux.push(poteau(x, z, 0.22, melange(r.a[1], r.b[1], s) - 0.8 - hauteur(x, z))) }
+  for (const o of [...ROCHERS, ...CACTUS, ...obstaclesDecors(), ...poteaux]) { const c = cle(o.x, o.z); casier.has(c) ? casier.get(c).push(o) : casier.set(c, [o]) }
 }
 function obstaclesDecors() {
   const l = []
