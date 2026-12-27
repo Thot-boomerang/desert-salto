@@ -415,6 +415,7 @@ function majHud(t) {
   [...$('nitros').querySelectorAll('i')].forEach((e, i) => e.classList.toggle('plein', i < moi.nitro)); $('equilibre').style.setProperty('--v', Math.max(0, moi.stabilite)); $('double').classList.toggle('vu', moi.double)
   const cle = tirage ? '?' : `${arme.balles ? arme.type : ''}${arme.reserve}` // on ne redessine la case que si elle change
   if (cle !== $('cases').dataset.cle) { $('cases').dataset.cle = cle; $('case').classList.toggle('defile', !!tirage); if (!tirage) $('case').innerHTML = arme.balles ? icone(arme.type) : ''; $('case').style.setProperty('--c', arme.balles && !tirage ? POUVOIRS[arme.type].couleur : '#fff'); $('reserve').innerHTML = arme.reserve ? icone(arme.reserve) : '' }
+  $('touchePouvoir').textContent = arme.balles && !tirage ? (manette.utilisee ? 'Carré □' : 'Clic gauche') : ''
   $('reste').textContent = !tirage && arme.balles > 1 ? arme.balles : ''
   const plein = moi.mana >= 1; $('furie').style.setProperty('--v', moi.mana); $('furie').classList.toggle('pleine', plein); $('furie').lastElementChild.textContent = plein ? `En l’air : ${manette.utilisee ? 'Croix ✕' : 'Espace'}` : ''
   const l = [{ ...profil, score: moi.score, moi: true }, ...[...autres.values()].map((a) => ({ ...a.profil, score: a.score }))].sort((a, b) => b.score - a.score)

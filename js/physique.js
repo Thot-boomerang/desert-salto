@@ -96,7 +96,7 @@ export class Pilote {
     this.debutVol()
   }
   debutVol() {
-    this.tours = { x: 0, y: 0, z: 0 }; this.tPose = [0, 0, 0, 0, 0, 0, 0, 0]; this.enSelleDans = 0; this.tMele = 0; this.enStyle = false; this.stylePret = false; this.furie = null; this.furieFaite = null; this.tAir = 0; this.tGrind = this.tGrind && this.mode === 'grind' ? this.tGrind : 0
+    this.tours = { x: 0, y: 0, z: 0 }; this.tPose = [0, 0, 0, 0, 0, 0, 0, 0]; this.enSelleDans = 0; this.tMele = 0; this.rythme = 0; this.enStyle = false; this.stylePret = false; this.furie = null; this.furieFaite = null; this.tAir = 0; this.tGrind = this.tGrind && this.mode === 'grind' ? this.tGrind : 0
     this.depart = this.depart ?? V(); this.depart.copy(this.c); this.zoneVol = dansParc(this.c.x, this.c.z) ? 'parc' : 'montagne'
     this.verrou = { pitch: null, yaw: null, roll: null, special: null }
   }
@@ -251,21 +251,24 @@ export class Pilote {
     if (this.pose) { this.tPose[this.pose] += dt; this.enSelleDans = POSES[this.pose][2] } else this.enSelleDans -= dt
     if ([pitch, yaw, roll, this.pose].filter((x) => Math.abs(x) > 0.3).length > 1) this.tMele += dt // plusieurs figures en même temps
     if (!bientot && Math.abs(pitch) + Math.abs(yaw) + Math.abs(roll) > 0.15) {
-      w.x += (pitch * 6.9 - w.x) * k; w.y += (yaw * 7.4 - w.y) * k; w.z += (-roll * 7.4 - w.z) * k
+      // Un tour en 1,5 s dans les grands sauts, comme en vrai ; plus vite dans les petits, sinon il ne boucle pas.
+      const r = this.rythme ||= borne(7.6 / Math.max(0.1, this.resteVol() - 0.05), 4.7, 7.2)
+      w.x += (pitch * r - w.x) * k; w.y += (yaw * r - w.y) * k; w.z += (-roll * r - w.z) * k
     } else {
       // Touches lâchées : la moto se remet dans l'axe de la réception.
-      const h = Math.max(0, c.y - hauteur(c.x, c.z)), tt = Math.min(1.2, (v.y + Math.sqrt(Math.max(0, v.y * v.y + 2 * GRAVITE * h))) / GRAVITE)
+      const h = Math.max(0, c.y - hauteur(c.x, c.z)), tt = Math.min(1.2, this.resteVol())
       normale(borne(c.x + v.x * tt, -DEMI, DEMI), borne(c.z + v.z * tt, -DEMI, DEMI), n, 0.8)
       t2.copy(Z).applyQuaternion(q); t3.set(v.x, 0, v.z)
       if (t3.length() < 2) t3.copy(t2).setY(0)
+      const elan = w.y * Math.min(0.35, this.resteVol() * 0.15); t2.set(Math.sin(elan), 0, Math.cos(elan)).applyQuaternion(q) // une vrille lancée finit dans son sens, sans revenir en arrière
       if (t3.dot(t2) < 0) t3.negate()
       t3.addScaledVector(n, -t3.dot(n)).normalize()
       base(t3.clone(), n, q1); q1.multiply(incl.setFromAxisAngle(Z, -e.dir * 0.62 * Math.min(1, h / 1.6))) // redressée près du sol
       q1.premultiply(t.copy(q).invert())
       if (q1.w < 0) q1.set(-q1.x, -q1.y, -q1.z, -q1.w)
       const angle = 2 * Math.acos(Math.min(1, q1.w)), sin = Math.sqrt(1 - q1.w * q1.w) || 1
-      if (angle < 2.1 && sin > 1e-4) { const g = Math.min(6, angle * 5.5) / sin; t3.set(q1.x * g, q1.y * g, q1.z * g); w.lerp(t3, 1 - Math.exp(-9 * dt)) }
-      else { const l = w.length(); if (l > 1.5) w.multiplyScalar(1 + (Math.max(l, 5.8) / l - 1) * (1 - Math.exp(-6 * dt))) } // figure lancée : elle va au bout de son tour
+      if (angle < 2.1 && sin > 1e-4) { const g = Math.min((this.rythme || 4.7) * 0.92, angle * 5.2) / sin; t3.set(q1.x * g, q1.y * g, q1.z * g); w.lerp(t3, 1 - Math.exp(-9 * dt)) }
+      else { const l = w.length(); if (l > 1.5) w.multiplyScalar(1 + (Math.max(l, (this.rythme || 4.7) * 0.92) / l - 1) * (1 - Math.exp(-6 * dt))) } // figure lancée : elle va au bout de son tour
     }
     this.tours.x += w.x * dt; this.tours.y += w.y * dt; this.tours.z += w.z * dt
     const a = w.length() * dt
@@ -279,10 +282,12 @@ export class Pilote {
     if ((c.y - hauteur(c.x, c.z)) * n.y <= GARDE && v.dot(n) < 0) this.atterrir() // v.n > 0 : on quitte une lèvre, on ne se pose pas
   }
 
+  // Secondes avant de retoucher le sol, à peu près.
+  resteVol() { return (this.v.y + Math.sqrt(Math.max(0, this.v.y ** 2 + 2 * GRAVITE * Math.max(0, this.c.y - hauteur(this.c.x, this.c.z))))) / GRAVITE }
+
   lancerFurie(e) {
-    const p = e.pitch || e.stick || 0, f = FURIES[p < -0.4 ? 'arriere' : p > 0.4 ? 'avant' : Math.abs(e.dir) > 0.4 ? 'cote' : 'neutre'], h = Math.max(0, this.c.y - hauteur(this.c.x, this.c.z))
-    const reste = (this.v.y + Math.sqrt(Math.max(0, this.v.y ** 2 + 2 * GRAVITE * h))) / GRAVITE
-    this.furie = { nom: f[0], axe: f[1] === 'x' ? X : f[1] === 'y' ? Y : Z, angle: f[2] * TAU, pose: f[3], duree: borne(reste * 0.75, 1, 1.9), t: 0, q: this.q.clone() }
+    const p = e.pitch || e.stick || 0, f = FURIES[p < -0.4 ? 'arriere' : p > 0.4 ? 'avant' : Math.abs(e.dir) > 0.4 ? 'cote' : 'neutre'], reste = this.resteVol()
+    this.furie = { nom: f[0], axe: f[1] === 'x' ? X : f[1] === 'y' ? Y : Z, angle: f[2] * TAU, pose: f[3], duree: borne(reste * 0.82, 1, 2.8), t: 0, q: this.q.clone() }
     this.mana = 0; this.signaler('furie', { nom: f[0] })
   }
   jouerFurie(dt) {

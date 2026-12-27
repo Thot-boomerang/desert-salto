@@ -23,11 +23,29 @@ export function textureBruit() {
   return t
 }
 
+// Le détail vu de près : R cailloux, G fissures, B grain, A teinte de chaque caillou.
+function textureDetail() {
+  const T = 512, d = new Uint8Array(T * T * 4), r = M.alea(31), semis = (n) => Array.from({ length: n * n }, () => [r(), r(), r(), r()]), oct = (v) => M.borne(v * 255, 0, 255)
+  const A = 22, B = 9, pierres = semis(A), dalles = semis(B)
+  for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+    const u = i / T, v = j / T, k = (j * T + i) * 4; let haut = 0, teinte = 0.5, f1 = 9, f2 = 9
+    const x = u * A, y = v * A, cx = Math.floor(x), cy = Math.floor(y), px = u * B + M.fbm(u * 8, v * 8, 3, 8) * 0.5, py = v * B + M.fbm(u * 8 + 4, v * 8, 3, 8) * 0.5, dx = Math.floor(px), dy = Math.floor(py)
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const p = pierres[((cy + b + A) % A) * A + (cx + a + A) % A], R = p[2] < 0.62 ? 0.01 : 0.10 + (p[2] - 0.62) ** 2 * 3, q = 1 - ((cx + a + p[0] - x) ** 2 * (1 + p[3]) + (cy + b + p[1] - y) ** 2 * (2 - p[3])) / (R * R)
+      if (q > 0 && Math.sqrt(q) * R > haut) { haut = Math.sqrt(q) * R; teinte = p[3] }
+      const c = dalles[((dy + b + B * 2) % B) * B + (dx + a + B * 2) % B], e = Math.hypot(dx + a + c[0] - px, dy + b + c[1] - py); if (e < f1) { f2 = f1; f1 = e } else if (e < f2) f2 = e
+    }
+    d[k] = oct(haut * 2); d[k + 1] = oct(1 - (f2 - f1) / 0.035); d[k + 2] = oct(0.5 + M.bruit(u * 24, v * 24, 24) * 0.2 + M.bruit(u * 64, v * 64, 64) * 0.3 + M.bruit(u * 128, v * 128, 128) * 0.3 + M.bruit(u * 256, v * 256, 256) * 0.25); d[k + 3] = oct(teinte)
+  }
+  const t = new THREE.DataTexture(d, T, T); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true
+  return t
+}
+
 // Matière standard dont la couleur, le relief fin et la rugosité sont calculés à partir de la position dans le monde.
 export function matiereMonde(bruit, params, { couleur, relief = '', extra = false }) {
   const m = new THREE.MeshStandardMaterial(params)
   m.onBeforeCompile = (s) => {
-    s.uniforms.tBruit = { value: bruit }
+    s.uniforms.tBruit = { value: bruit }; s.uniforms.tDetail = { value: bruit.detail ??= textureDetail() }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vMonde; varying vec3 vNm; varying vec2 vExtra;${extra ? ' attribute vec2 extra;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -39,7 +57,8 @@ export function matiereMonde(bruit, params, { couleur, relief = '', extra = fals
         #endif`)
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vMonde; varying vec3 vNm; varying vec2 vExtra; uniform sampler2D tBruit; float rug = 0.95;
+        varying vec3 vMonde; varying vec3 vNm; varying vec2 vExtra; uniform sampler2D tBruit, tDetail; float rug = 0.95;
+        vec2 penteD(vec2 uv, int c, float e) { float h = texture2D(tDetail, uv)[c]; return vec2(texture2D(tDetail, uv + vec2(e, 0.0))[c] - h, texture2D(tDetail, uv + vec2(0.0, e))[c] - h) / (e * 512.0); }
         vec2 pente(vec2 uv, int c, float e) { float h = texture2D(tBruit, uv)[c]; return vec2(texture2D(tBruit, uv + vec2(e, 0.0))[c] - h, texture2D(tBruit, uv + vec2(0.0, e))[c] - h) / (e * 512.0); }
         vec4 tri(vec3 p, vec3 w) { return texture2D(tBruit, p.zy) * w.x + texture2D(tBruit, p.xz) * w.y + texture2D(tBruit, p.xy) * w.z; }
         vec3 roche(vec3 p, vec3 n, out float creux) {
@@ -49,9 +68,11 @@ export function matiereMonde(bruit, params, { couleur, relief = '', extra = fals
           float bande = texture2D(tBruit, vec2(p.y * 0.021 + a.r * 0.09, 0.37)).r, fine = texture2D(tBruit, vec2(p.y * 0.13 + a.r * 0.12, 0.71)).r;
           vec3 c = mix(vec3(0.21, 0.075, 0.042), vec3(0.42, 0.20, 0.105), smoothstep(0.32, 0.62, bande));
           c = mix(c, vec3(0.55, 0.36, 0.22), smoothstep(0.58, 0.72, fine) * 0.55);
+          vec4 d = texture2D(tDetail, p.zy * 0.16) * w.x + texture2D(tDetail, p.xz * 0.16) * w.y + texture2D(tDetail, p.xy * 0.16) * w.z; // éclats et fissures de près
+          c *= (0.72 + 0.56 * d.b) * (1.0 - 0.5 * d.g) * (0.82 + 0.18 * smoothstep(0.0, 0.06, abs(fine - 0.55)));
           return c * (0.45 + 0.75 * creux) * (0.8 + 0.4 * b.g);
         }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n vec3 nm = normalize(vNm); float loin = smoothstep(140.0, 20.0, length(vMonde - cameraPosition));\n${couleur}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n vec3 nm = normalize(vNm); float dCam = length(vMonde - cameraPosition), loin = smoothstep(140.0, 20.0, dCam), pres = smoothstep(55.0, 10.0, dCam);\n${couleur}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = rug;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n { vec3 g = vec3(0.0); ${relief} normal = normalize((viewMatrix * vec4(normalize(nm - (g - nm * dot(g, nm))), 0.0)).xyz); }`)
       .replace('#include <fog_fragment>', 'float fgF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth); vec2 fgD = normalize(vMonde.xz - cameraPosition.xz); gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, vec3(1.15, 0.55, 0.23), pow(max(0.0, dot(fgD, vec2(0.826, 0.563))), 3.0) * 0.8), fgF);')
@@ -115,17 +136,23 @@ export function creerDecor(scene, renderer) {
       vec4 g1 = texture2D(tBruit, vMonde.xz * 0.006), g2 = texture2D(tBruit, vMonde.xz * 0.07), g3 = texture2D(tBruit, vMonde.xz * 0.9);
       vec3 sable = mix(vec3(0.40, 0.235, 0.135), vec3(0.58, 0.37, 0.225), smoothstep(0.3, 0.7, g1.r * 0.7 + g2.r * 0.3));
       sable *= 0.86 + 0.28 * mix(0.5, g3.g, loin);
+      vec4 cx = texture2D(tDetail, vMonde.xz * 0.42); float cail = smoothstep(0.46, 0.72, g2.r * 0.6 + g1.a * 0.4 + 0.10 * vExtra.x) * pres, pierre = smoothstep(0.12, 0.3, cx.r) * cail;
+      sable *= 0.88 + 0.24 * cx.b;
       float cr; vec3 ro = roche(vMonde, nm, cr);
       float rocheux = smoothstep(0.86, 0.72, nm.y + (g2.a - 0.6) * 0.16 + (g1.r - 0.5) * 0.12) * (1.0 - vExtra.x);
-      vec3 terre = mix(vec3(0.27, 0.15, 0.085), vec3(0.38, 0.215, 0.12), g2.r) * (0.75 + 0.5 * mix(0.5, g3.g, loin));
-      diffuseColor.rgb = mix(mix(sable, terre, vExtra.x * 0.9), ro, rocheux);
+      vec3 terre = mix(vec3(0.27, 0.15, 0.085), vec3(0.38, 0.215, 0.12), g2.r) * (0.75 + 0.5 * mix(0.5, g3.g, loin)) * (0.8 + 0.4 * cx.b);
+      vec3 sol = mix(sable, terre, vExtra.x * 0.9);
+      sol = mix(sol * (1.0 - 0.35 * cail * smoothstep(0.0, 0.12, cx.r)), mix(vec3(0.23, 0.12, 0.075), vec3(0.52, 0.37, 0.26), cx.a) * (0.7 + 0.6 * cx.r), pierre); // cailloux et leur ombre au ras du sol
+      diffuseColor.rgb = mix(sol, ro, rocheux);
       rug = mix(0.96, 0.85, rocheux);`,
     relief: `
       vec2 r1 = pente(vMonde.xz * 0.11, 2, 0.004) * 3.2, r2 = pente(vMonde.xz * 0.35, 1, 0.003) * 1.2, r3 = pente(vMonde.xz * 0.05, 3, 0.004) * 3.0;
       vec2 s = mix((r1 + r2) * loin + r3 * 0.25, r2 * loin * 1.6, vExtra.x);
+      s += penteD(vMonde.xz * 0.42, 0, 0.004) * 5.0 * cail + penteD(vMonde.xz * 0.42, 2, 0.004) * 1.3 * pres;
       g = vec3(s.x, 0.0, s.y);
       vec3 w = abs(nm); vec2 a = pente(vMonde.zy * 0.06, 3, 0.004), b = pente(vMonde.xy * 0.06, 3, 0.004);
       vec3 gr = (vec3(0.0, a.y, a.x) * w.x + vec3(b.x, b.y, 0.0) * w.z + vec3(r3.x, 0.0, r3.y) * 0.3 * w.y) * 5.0;
+      vec2 e1 = penteD(vMonde.zy * 0.16, 2, 0.004), e2 = penteD(vMonde.xy * 0.16, 2, 0.004); gr += (vec3(0.0, e1.y, e1.x) * w.x + vec3(e2.x, e2.y, 0.0) * w.z) * 1.6 * pres;
       g = mix(g, gr, rocheux);`
   })
   const C = 64, nb = M.DEMI * 2 / C, index = [1, 2, 4, 8].map((p) => {
@@ -168,7 +195,7 @@ export function creerDecor(scene, renderer) {
   })
 
   const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.95, roughness: 0.32 })
-  const rouille = matiereMonde(bruit, { metalness: 0.5 }, { couleur: 'vec4 a = texture2D(tBruit, vec2(vMonde.x + vMonde.z, vMonde.y) * 0.18); diffuseColor.rgb = mix(vec3(0.05, 0.16, 0.17), vec3(0.26, 0.075, 0.025), smoothstep(0.38, 0.58, a.r)) * (0.7 + 0.6 * a.g); rug = 0.6 + 0.35 * a.r;' })
+  const rouille = matiereMonde(bruit, { metalness: 0.5 }, { couleur: 'vec4 a = texture2D(tBruit, vec2(vMonde.x + vMonde.z, vMonde.y) * 0.18); diffuseColor.rgb = mix(vec3(0.05, 0.16, 0.17), vec3(0.26, 0.075, 0.025), smoothstep(0.38, 0.58, a.r)) * (0.7 + 0.6 * a.g); diffuseColor.rgb *= 0.7 + 0.6 * texture2D(tDetail, vec2(vMonde.x + vMonde.z, vMonde.y) * 0.5).b; rug = 0.6 + 0.35 * a.r;' })
   const beton = matiereMonde(bruit, {}, { couleur: 'vec4 a = texture2D(tBruit, vMonde.xz * 0.08); diffuseColor.rgb = vec3(0.42, 0.40, 0.37) * (0.7 + 0.5 * a.r); rug = 0.85;' })
   const ajouter = (geo, mat, ombreP = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = ombreP; m.receiveShadow = true; scene.add(m); return m }
   const barre = (a, b, r, seg = 12) => {
@@ -194,6 +221,9 @@ export function creerDecor(scene, renderer) {
       couleur: `
         vec4 a = texture2D(tBruit, vMonde.xz * 0.02), b = texture2D(tBruit, vMonde.xz * 0.21), c = texture2D(tBruit, vMonde.xz * 1.3);
         vec3 bet = vec3(0.27, 0.255, 0.265) * (0.72 + 0.42 * a.r + 0.14 * (c.g - 0.5) * loin);
+        vec4 de = texture2D(tDetail, vMonde.xz * 0.9), fi = texture2D(tDetail, vMonde.zx * 0.085); float fis = fi.g * smoothstep(0.50, 0.68, a.a * 0.5 + b.r * 0.5) * loin;
+        bet *= (0.82 + 0.36 * de.b) * (1.0 - 0.22 * pres * step(0.72, de.a) * smoothstep(0.1, 0.3, de.r)); // granulats
+        bet = mix(bet, bet * vec3(0.72, 0.62, 0.55), smoothstep(0.50, 0.75, fi.b * 0.3 + a.a * 0.7) * 0.6); // vieilles taches
         vec2 q = abs(fract(vMonde.xz / 5.0) - 0.5); float joint = smoothstep(0.494, 0.4975, max(q.x, q.y)) * smoothstep(0.97, 0.995, nm.y);
         float rampe = smoothstep(0.996, 0.98, nm.y);
         vec3 peint = vMonde.y < -0.15 ? vec3(0.03, 0.30, 0.34) : abs(vMonde.x) < 30.0 && abs(vMonde.z) < 34.0 ? vec3(0.62, 0.16, 0.035) : vec3(0.05, 0.22, 0.27);
@@ -208,8 +238,9 @@ export function creerDecor(scene, renderer) {
         bet = mix(bet, vec3(0.50, 0.27, 0.125), sab * 0.75);
         // traces de pneus
         bet *= 1.0 - 0.3 * smoothstep(0.86, 0.98, texture2D(tBruit, vMonde.xz * vec2(0.031, 0.16)).a) * smoothstep(0.45, 0.65, b.r) * (1.0 - sab);
+        bet *= 1.0 - 0.5 * fis * (1.0 - sab);
         diffuseColor.rgb = bet * (1.0 - 0.55 * joint); vec2 lp = vec2(abs(abs(vMonde.x) - 46.0) > 23.0 ? (abs(vMonde.x) < 23.0 ? abs(vMonde.x) : 90.0 - abs(vMonde.x)) : 60.0, 58.0 - abs(vMonde.z)); totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.9 * exp(-dot(lp, lp) / 130.0); rug = mix(0.85, 0.78, rampe) + 0.12 * sab;`,
-      relief: 'vec2 r = pente(vMonde.xz * 0.4, 1, 0.003) * 0.35 * loin; g = vec3(r.x, 0.0, r.y);'
+      relief: 'vec2 r = penteD(vMonde.xz * 0.9, 2, 0.004) * 0.9 * pres; g = vec3(r.x, 0.0, r.y);'
     }), false)
     const tubes = M.COPINGS.map((c) => { const dx = -Math.sin(c.a) * c.demi, dz = Math.cos(c.a) * c.demi; return barre([c.x - dx, c.y, c.z - dz], [c.x + dx, c.y, c.z + dz], 0.07) })
     for (const r of M.RAILS) if (!r.gros) {
@@ -247,7 +278,7 @@ export function creerDecor(scene, renderer) {
     liste.forEach((e, i) => { o.rotation.set(0, e.rot ?? 0, 0); regler(o, e); o.updateMatrix(); m.setMatrixAt(i, o.matrix) })
     m.castShadow = ombreP; m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); return m
   }
-  const matRoche = matiereMonde(bruit, {}, { couleur: 'float cr; diffuseColor.rgb = roche(vMonde, nm, cr) * 1.15; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.35, 0.16), smoothstep(0.75, 0.98, nm.y) * 0.5); rug = 0.9;', relief: 'vec2 a = pente(vMonde.zy * 0.3, 3, 0.004), b = pente(vMonde.xy * 0.3, 3, 0.004); g = (vec3(0.0, a.y, a.x) * abs(nm.x) + vec3(b.x, b.y, 0.0) * abs(nm.z)) * 5.0;' })
+  const matRoche = matiereMonde(bruit, {}, { couleur: 'float cr; diffuseColor.rgb = roche(vMonde, nm, cr) * 1.15; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.35, 0.16), smoothstep(0.75, 0.98, nm.y) * 0.5); rug = 0.9;', relief: 'vec2 a = pente(vMonde.zy * 0.3, 3, 0.004), b = pente(vMonde.xy * 0.3, 3, 0.004); a += penteD(vMonde.zy * 0.4, 2, 0.004) * 0.3; b += penteD(vMonde.xy * 0.4, 2, 0.004) * 0.3; g = (vec3(0.0, a.y, a.x) * abs(nm.x) + vec3(b.x, b.y, 0.0) * abs(nm.z)) * 5.0;' })
   const rocher = (f, detail) => {
     let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-3)
     const p = g.attributes.position

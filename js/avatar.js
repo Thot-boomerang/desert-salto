@@ -246,7 +246,7 @@ export class Avatar {
   }
   enSelle(dt, e, vit) {
     if (e.pose) this.poseVue = e.pose
-    this.kPose += ((e.pose ? 1 : 0) - this.kPose) * (1 - Math.exp(-10 * dt))
+    this.kPose += ((e.pose ? 1 : 0) - this.kPose) * (1 - Math.exp(-7 * dt))
     const actif = e.mode === 'air' || e.mode === 'grind' || Math.abs(vit) > 11 ? 1 : 0; this.leve = (this.leve ?? 0) + (actif - (this.leve ?? 0)) * (1 - Math.exp(-6 * dt))
     const A = POSTURES.assis, D = POSTURES.debout, F = POSTURES[this.poseVue] ?? {}, k = this.kPose, B = this.but
     const pt = (c, defaut, tasse = 1) => { const o = V(...(A[c] ?? defaut)); if (D[c]) o.lerp(V(...D[c]), this.leve); if (F[c]) o.lerp(V(...F[c]), k); o.y += tasse ? this.enfonce * 1.5 - (e.charge ?? 0) * 0.16 : this.enfonce; o.x -= this.penche * -0.09 * o.y * tasse; o.z -= this.acc * 0.0035 * Math.max(0, o.y - 0.8) * tasse; const m = this.mem[c] ??= o.clone(); m.lerp(o, 1 - Math.exp(-(tasse || k > 0.02 ? 15 : 60) * dt)); return m.clone() } // le corps glisse d'une posture à l'autre

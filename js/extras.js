@@ -16,12 +16,14 @@ export function creerExtras(scene, decor) {
   const tole = (r, g, b) => toles[[r, g, b]] ??= matiereMonde(bruit, { metalness: 0.15, side: THREE.DoubleSide }, { couleur: `
     float lat = vMonde.x + vMonde.z; vec4 a = texture2D(tBruit, vec2(lat * 0.05, vMonde.y * 0.09)), k = texture2D(tBruit, vec2(lat * 0.9, vMonde.y * 0.07)), f = texture2D(tBruit, vec2(lat, vMonde.y) * 0.7);
     float rou = smoothstep(0.60, 0.74, a.r + 0.22 * k.r - 0.10); vec3 p = ${v3(r, g, b)} * (0.72 + 0.4 * k.r) * (0.85 + 0.3 * f.g);
-    diffuseColor.rgb = mix(p, vec3(0.20, 0.065, 0.022) * (0.6 + 0.8 * f.g), rou); rug = mix(0.52, 0.95, rou);` })
+    diffuseColor.rgb = mix(p, vec3(0.20, 0.065, 0.022) * (0.6 + 0.8 * f.g), rou);
+    vec4 ec = texture2D(tDetail, vec2(lat, vMonde.y) * 0.35); diffuseColor.rgb *= (0.8 + 0.4 * ec.b) * (1.0 - 0.35 * smoothstep(0.35, 0.0, vMonde.y - floor(vMonde.y / 2.6) * 2.6)); // coulures et crasse
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.065, 0.022), ec.g * smoothstep(0.5, 0.65, a.r) * 0.8); rug = mix(0.52, 0.95, rou);` })
   const brique = matiereMonde(bruit, {}, { couleur: `
     float lat = abs(nm.x) > abs(nm.z) ? vMonde.z : vMonde.x; vec2 q = vec2(lat / 0.42, vMonde.y / 0.15); q.x += 0.5 * mod(floor(q.y), 2.0); vec2 f = fract(q), id = floor(q);
     float jo = step(0.05, f.x) * step(0.13, f.y); float h = fract(sin(dot(id, vec2(12.98, 78.23))) * 43758.5); vec4 a = texture2D(tBruit, vec2(lat, vMonde.y) * 0.5);
-    diffuseColor.rgb = mix(vec3(0.16, 0.13, 0.11), mix(vec3(0.24, 0.065, 0.035), vec3(0.40, 0.13, 0.06), h), jo) * (0.65 + 0.6 * a.g); rug = 0.9;` })
-  const bois = (r, g, b) => matiereMonde(bruit, {}, { couleur: `float lat = abs(nm.x) > abs(nm.z) ? vMonde.z : vMonde.x; float pl = lat / 0.22; vec4 a = texture2D(tBruit, vec2(lat * 1.4, vMonde.y * 0.06)); diffuseColor.rgb = ${v3(r, g, b)} * (0.55 + 0.8 * a.g) * (0.8 + 0.4 * fract(sin(floor(pl) * 91.7) * 437.5)) * smoothstep(0.0, 0.08, min(fract(pl), 1.0 - fract(pl))); rug = 0.85;` })
+    diffuseColor.rgb = mix(vec3(0.16, 0.13, 0.11), mix(vec3(0.24, 0.065, 0.035), vec3(0.40, 0.13, 0.06), h), jo) * (0.65 + 0.6 * a.g) * (0.7 + 0.6 * texture2D(tDetail, vec2(lat, vMonde.y) * 1.1).b); rug = 0.9;`, relief: `vec2 e = penteD(vec2(lat, vMonde.y) * 1.1, 2, 0.004) * 2.5; e -= vec2(smoothstep(0.12, 0.0, f.x) - smoothstep(0.93, 1.0, f.x), smoothstep(0.25, 0.0, f.y) - smoothstep(0.86, 1.0, f.y)) * 0.45 * pres; g = abs(nm.x) > abs(nm.z) ? vec3(0.0, e.y, e.x) : vec3(e.x, e.y, 0.0);` })
+  const bois = (r, g, b) => matiereMonde(bruit, {}, { couleur: `float lat = abs(nm.x) > abs(nm.z) ? vMonde.z : vMonde.x; float pl = lat / 0.22; vec4 a = texture2D(tBruit, vec2(lat * 1.4, vMonde.y * 0.06)); diffuseColor.rgb = ${v3(r, g, b)} * (0.55 + 0.8 * a.g) * (0.8 + 0.4 * fract(sin(floor(pl) * 91.7) * 437.5)) * smoothstep(0.0, 0.08, min(fract(pl), 1.0 - fract(pl))) * (0.72 + 0.56 * texture2D(tDetail, vec2(lat * 1.6, vMonde.y * 0.18)).b); rug = 0.85;`, relief: `vec2 e = penteD(vec2(lat * 1.6, vMonde.y * 0.18), 2, 0.004) * 2.2 * pres; g = abs(nm.x) > abs(nm.z) ? vec3(0.0, e.y, e.x) : vec3(e.x, e.y, 0.0);` })
   const panneau = (l, h, pas = 0.3) => { // tôle ondulée, centrée, tournée vers +Z
     const g = new THREE.PlaneGeometry(l, h, Math.round(l / pas) * 6, 1), p = g.attributes.position
     for (let i = 0; i < p.count; i++) p.setZ(i, M.borne(Math.sin((p.getX(i) / pas) * Math.PI * 2) * 1.7, -1, 1) * 0.045)
