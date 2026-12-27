@@ -518,7 +518,7 @@ function alleger(n) { niveau = n; mesure.lent = 0; const q = NIVEAUX[n]; post.ao
 // Tout est montré une fois à la carte graphique avant de jouer, dans la bonne sortie : pas d'à-coups ensuite.
 armes.prechauffer(() => { renderer.setRenderTarget(post.image); renderer.compile(scene, camera); renderer.setRenderTarget(null); renderer.shadowMap.needsUpdate = true; post.rendre(0) })
 renderer.setAnimationLoop(image)
-$('menu').hidden = false; $('chargement').style.opacity = 0; setTimeout(() => $('chargement').remove(), 500)
+$('menu').hidden = false; $('chargement').style.cssText = 'opacity: 0; pointer-events: none'; setTimeout(() => $('chargement').remove(), 500)
 if (!profil.nom) $('pseudo').focus()
 addEventListener('pagehide', () => { if (reseau) { reseau.fini = true; reseau.peer.destroy() } }) // les autres voient tout de suite qu'on est parti
 window.salto = { moi, arme, donner, prendrePouvoir, get lieux() { return lieux }, armes, extras, cam, autres, get phase() { return phase }, renderer, verrou, effets, get niveau() { return niveau }, alleger, get reseau() { return reseau }, camera, scene, post } // pour déboguer depuis la console
