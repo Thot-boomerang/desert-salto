@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import * as THREE from './vendor/three.module.js'
 import { Pilote, ARTICULATIONS } from './js/physique.js'
-import { MEGAS, RAILS, OBJETS, DEPARTS, hauteur, MONTAGNES } from './js/monde.js'
+import { MEGAS, RAILS, OBJETS, DEPARTS, hauteur, MONTAGNES, VOITURES, placeVoiture, DECORS, TREMPLINS, CAISSES, obstacleProche, placeObjet } from './js/monde.js'
 
-const rien = { gaz: 0, frein: 0, dir: 0, pitch: 0, roll: 0, saut: false, nitro: false, pose: 0, camera: 0 }
+const rien = { vrille: 0, gaz: 0, frein: 0, dir: 0, pitch: 0, roll: 0, saut: false, nitro: false, pose: 0, camera: 0 }
 const nouveau = () => {
   const ev = []
   const p = new Pilote((nom, d) => ev.push([nom, d]), () => ARTICULATIONS.map((_, i) => p.c.clone().add(new THREE.Vector3(Math.sin(i) * 0.3, i * 0.08, Math.cos(i) * 0.3))))
@@ -25,7 +25,7 @@ for (const [i, m] of MEGAS.entries()) { // chaque méga tremplin envoie loin, et
   console.log(`méga ${i} : vol ${vol.toFixed(1)} s, ${p.v.length().toFixed(0)} m/s, ${p.mode}, ${p.ev.map(([n, d]) => n + (d?.pts ?? '')).join(' ')}`)
   assert.ok(vol > 2.5); assert.equal(p.mode, 'roule')
 }
-for (const [nom, e, attendu] of [['arrière', { pitch: -1 }, 'Backflip'], ['avant', { pitch: 1 }, 'Frontflip'], ['vrille', { dir: 1 }, 'Vrille 360'], ['tonneau', { roll: 1 }, 'Tonneau'], ['superman', { pose: 1 }, 'Superman']]) {
+for (const [nom, e, attendu] of [['arrière', { pitch: -1 }, 'Backflip'], ['avant', { pitch: 1 }, 'Frontflip'], ['vrille', { vrille: 1 }, 'Vrille 360'], ['tonneau', { roll: 1 }, 'Tonneau'], ['superman', { pose: 1 }, 'Superman'], ['poirier', { pose: 4 }, 'Poirier'], ['penché', { dir: 1 }, 'Whip']]) {
   const p = nouveau(), m = MEGAS[1]; p.placer(m.x + m.dx * 2, m.z + m.dz * 2, cap(m))
   avancer(p, 12, { gaz: 1 }, () => p.mode === 'air' && Math.hypot(p.c.x - m.x, p.c.z - m.z) > 90)
   avancer(p, 0.1, {}); avancer(p, 0.98, e); avancer(p, 8, {}, () => p.mode !== 'air')
@@ -66,9 +66,38 @@ for (const [i, M] of MONTAGNES.entries()) { // on arrive en haut de chaque monta
   let r = 1; const h = () => (r = (r * 16807) % 2147483647) / 2147483647
   for (const d of DEPARTS) {
     const p = nouveau(); p.placer(d.x, d.z, d.cap); let e = rien
-    avancer(p, 90, (p) => { if (h() < 0.02) e = { ...rien, gaz: h() < 0.85 ? 1 : 0, dir: h() < 0.4 ? h() * 2 - 1 : 0, pitch: h() < 0.3 ? h() * 2 - 1 : 0, saut: h() < 0.3, nitro: h() < 0.1, pose: h() < 0.1 ? 1 : 0 }; assert.ok(p.c.y > hauteur(p.c.x, p.c.z) - 1.2, `sous le sol ${p.c.y} ${hauteur(p.c.x, p.c.z)} ${p.mode}`); return p.mode === 'debout' ? { ...rien, gaz: 1, camera: Math.atan2(p.c.x - p.pied.x, p.c.z - p.pied.z) } : e })
+    avancer(p, 90, (p) => { if (h() < 0.02) e = { ...rien, gaz: h() < 0.85 ? 1 : 0, dir: h() < 0.4 ? h() * 2 - 1 : 0, vrille: h() < 0.2 ? 1 : 0, roll: h() < 0.2 ? 1 : 0, pitch: h() < 0.3 ? h() * 2 - 1 : 0, saut: h() < 0.3, nitro: h() < 0.1, pose: h() < 0.1 ? 4 : 0 }; assert.ok(p.c.y > hauteur(p.c.x, p.c.z) - 1.2, `sous le sol ${p.c.y} ${hauteur(p.c.x, p.c.z)} ${p.mode}`); return p.mode === 'debout' ? { ...rien, gaz: 1, camera: Math.atan2(p.c.x - p.pied.x, p.c.z - p.pied.z) } : e })
     console.log('hasard', p.score, p.ev.filter(([n]) => n === 'chute').length, 'chutes')
   }
 }
-assert.ok(OBJETS.every((o) => Number.isFinite(o.y)))
+for (const [dir, e] of Object.entries({ neutre: {}, arriere: { pitch: -1 }, avant: { pitch: 1 }, cote: { dir: 1 } })) { // Furie : pleine elle part et paie, vide elle ne fait rien
+  for (const plein of [1, 0]) {
+    const p = nouveau(), m = MEGAS[1]; p.placer(m.x + m.dx * 2, m.z + m.dz * 2, cap(m)); p.mana = plein
+    avancer(p, 12, { gaz: 1 }, () => p.mode === 'air' && Math.hypot(p.c.x - m.x, p.c.z - m.z) > 90); avancer(p, 0.1, {}); avancer(p, 0.05, { ...e, saut: true }); avancer(p, 8, {}, () => p.mode !== 'air')
+    const f = p.ev.filter(([n]) => n === 'figure').at(-1)?.[1]; assert.equal(p.mode, 'roule', dir); assert.equal(!!f.furie, !!plein, dir); if (plein) { console.log(f.noms.join(' + '), f.pts); assert.ok(f.pts >= 5000 && p.mana === 0) }
+  }
+}
+{ // une voiture renverse ; hors de la route, non
+  const p = nouveau(), a = placeVoiture(VOITURES[0], 3, {}); p.temps = 0; p.placer(a.x, a.z, 0); p.immunite = 0
+  avancer(p, 2.5, rien); assert.equal(p.mode, 'roule'); avancer(p, 1, rien, () => p.mode === 'chute'); assert.equal(p.mode, 'chute')
+}
+for (const d of DECORS) assert.ok(TREMPLINS.every((t) => Math.hypot(t.x - d.x, t.z - d.z) > 9), 'tremplin dans un décor')
+for (const c of CAISSES) assert.ok(Number.isFinite(c.y))
+assert.ok(OBJETS.every((o) => Number.isFinite(o.y) && !obstacleProche(o.x, o.y, o.z, 0.8)), 'objet dans un obstacle')
+{ // armes : 8 balles d'affilée ou une roquette font tomber, 4 balles non ; à terre on ne se fait pas mitrailler
+  for (const [genre, nb, mode] of [[2, 4, 'roule'], [2, 9, 'chute'], [3, 1, 'chute']]) { const p = nouveau(); p.placer(-58, 0, 0); p.immunite = 0; for (let i = 0; i < nb; i++) { p.encaisser('x', genre, 1, 0); avancer(p, 0.09, {}) } assert.equal(p.mode, mode, `${nb} coups de genre ${genre}`) }
+  const p = nouveau(); p.mode = 'debout'; p.immunite = 0; p.encaisser('x', 2, 1, 0); assert.equal(p.mode, 'debout')
+}
 console.log('tout est bon')
+
+for (let t = 0; t < 9; t++) { // les objets réapparaissent ailleurs, jamais deux au même endroit
+  const vus = new Set(OBJETS.map((_, n) => placeObjet(n, t))); assert.equal(vus.size, OBJETS.length); if (t) OBJETS.forEach((_, n) => assert.notEqual(placeObjet(n, t), placeObjet(n, t + 1)))
+}
+{ // bouclier, étoile, foudre, ressort
+  const neuf = () => { const p = nouveau(); p.placer(-58, 0, Math.PI / 2); p.immunite = 0; return p }
+  let p = neuf(); p.bouclier = 25; p.encaisser('x', 3, 1, 0); assert.equal(p.mode, 'roule'); p.immunite = 0; p.encaisser('x', 3, 1, 0); assert.equal(p.mode, 'chute')
+  p = neuf(); p.etoile = 8; p.encaisser('x', 4, 0, 0); assert.equal(p.mode, 'roule')
+  p = neuf(); p.ralenti = 9; avancer(p, 2, { gaz: 1 }); assert.ok(p.v.length() < 12)
+  p = neuf(); assert.ok(p.bondir()); avancer(p, 0.5, {}); assert.equal(p.mode, 'air'); avancer(p, 4, {}, () => p.mode !== 'air'); assert.equal(p.mode, 'roule')
+}
+console.log('pouvoirs : bon')

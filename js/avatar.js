@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.js'
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js'
 import { toile } from './rendu.js'
+import { poilu, faireVisage, coussinets, COUCHES } from './peluche.js'
 import { GARDE, Pantin, base } from './physique.js'
 import { borne, lisse, melange, hauteur, normale } from './monde.js'
 
@@ -9,21 +10,21 @@ export const MOTOS = [
   ['Orange', '#f2560d'], ['Rouge', '#d0121b'], ['Bleu', '#1450d2'], ['Jaune', '#f5c400'], ['Vert', '#27a327'],
   ['Violet', '#7a28c8'], ['Rose', '#f2489a'], ['Turquoise', '#0fb5ad'], ['Blanc', '#eceae4'], ['Noir', '#22242a']
 ]
-export const TETES = ['Casque cross', 'Cow-boy', 'Casquette', 'Crête punk', 'Sombrero', 'Cône de chantier', 'Roi', 'Viking', 'Citrouille', 'Astronaute']
+export const TETES = ['Renard casqué', 'Chien cow-boy', 'Chat à casquette', 'Lapin punk', 'Panda sombrero', 'Ours de chantier', 'Roi lion', 'Loup viking', 'Chat citrouille', 'Chat astronaute']
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), Y = V(0, 1, 0)
-const std = (color, roughness = 0.6, metalness = 0, plus = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...plus })
-const MAT = {
+export const std = (color, roughness = 0.6, metalness = 0, plus = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...plus })
+export const MAT = {
   noir: std(0x17181b, 0.55, 0.1), pneu: std(0x141414, 0.95), acier: std(0xb4b8bd, 0.3, 0.95), moteur: std(0x6d7075, 0.42, 0.85), selle: std(0x1b1b1e, 0.85),
   blanc: std(0xf0ede6, 0.45), or: std(0xe0a324, 0.28, 0.9), peau: std(0xc98a62, 0.6), verre: std(0x20140c, 0.08, 0.6), tissu: std(0x25272d, 0.9), rouge: std(0xc21818, 0.5), ressort: std(0xe8c020, 0.4, 0.3)
 }
-const fus = (liste) => mergeGeometries(liste.map((g) => { const n = g.index ? g.toNonIndexed() : g.clone(); for (const a of Object.keys(n.attributes)) if (a !== 'position' && a !== 'normal') n.deleteAttribute(a); return n }))
+export const fus = (liste) => mergeGeometries(liste.map((g) => { const n = g.index ? g.toNonIndexed() : g.clone(); for (const a of Object.keys(n.attributes)) if (a !== 'position' && a !== 'normal') n.deleteAttribute(a); return n }))
 const tube = (pts, r, seg = 24, rad = 12) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => V(...p))), seg, r, rad)
-const barre = (a, b, r, r2 = r, seg = 16) => { const A = V(...a), d = V(...b).sub(A); return new THREE.CylinderGeometry(r2, r, d.length(), seg).applyQuaternion(Q().setFromUnitVectors(Y, d.clone().normalize())).translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2) }
-const boule = (x, y, z, r, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 28, 20).scale(sx, sy, sz).translate(x, y, z)
-const boite = (x, y, z, l, h, p) => new THREE.BoxGeometry(l, h, p).translate(x, y, z)
+export const barre = (a, b, r, r2 = r, seg = 16) => { const A = V(...a), d = V(...b).sub(A); return new THREE.CylinderGeometry(r2, r, d.length(), seg).applyQuaternion(Q().setFromUnitVectors(Y, d.clone().normalize())).translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2) }
+export const boule = (x, y, z, r, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 28, 20).scale(sx, sy, sz).translate(x, y, z)
+export const boite = (x, y, z, l, h, p) => new THREE.BoxGeometry(l, h, p).translate(x, y, z)
 // Pièce découpée de profil : points [z, y], épaisseur sur X, bords arrondis.
-const profil = (pts, ep, arrondi = 0.02, x = 0, courbe = true) => {
+export const profil = (pts, ep, arrondi = 0.02, x = 0, courbe = true) => {
   const s = new THREE.Shape()
   if (courbe) { const c = new THREE.SplineCurve([...pts, pts[0]].map((p) => new THREE.Vector2(...p))); s.setFromPoints(c.getPoints(pts.length * 5)) } else s.setFromPoints(pts.map((p) => new THREE.Vector2(...p)))
   const e = Math.max(0.002, ep - arrondi * 2)
@@ -93,46 +94,48 @@ function fabriquer() {
   }
   const membre = (rayons) => new THREE.LatheGeometry(rayons.map(([y, r]) => new THREE.Vector2(r, y)), 22)
   Object.assign(pieces, {
-    bras: membre([[-0.12, 0.001], [-0.08, 0.045], [0, 0.062], [0.3, 0.06], [0.75, 0.05], [1, 0.046], [1.1, 0.03], [1.14, 0.001]]),
-    avantBras: membre([[-0.1, 0.03], [0, 0.047], [0.3, 0.05], [0.8, 0.037], [1, 0.034]]),
-    cuisse: membre([[-0.1, 0.001], [-0.05, 0.07], [0.05, 0.095], [0.35, 0.09], [0.8, 0.066], [1, 0.062], [1.08, 0.045], [1.12, 0.001]]),
-    tibia: membre([[-0.02, 0.05], [0.1, 0.064], [0.2, 0.068], [0.22, 0.074], [0.45, 0.074], [0.8, 0.056], [1, 0.055], [1.06, 0.045]]),
-    genou: boule(0, 0, 0.03, 0.065, 1, 1.25, 0.75),
-    torse: membre([[-0.14, 0.001], [-0.12, 0.1], [0, 0.15], [0.15, 0.15], [0.35, 0.14], [0.65, 0.175], [0.88, 0.19], [0.98, 0.14], [1.04, 0.07], [1.2, 0.06]]).scale(1, 1, 0.68),
-    plastron: fus([boule(0, 0.36, 0.05, 0.16, 1, 1.05, 0.62), boule(0, 0.36, -0.05, 0.16, 1, 1.05, 0.6), boule(0.18, 0.44, 0, 0.075, 1, 0.8, 1), boule(-0.18, 0.44, 0, 0.075, 1, 0.8, 1)]),
-    cou: membre([[-0.1, 0.058], [0.4, 0.052], [0.85, 0.052]]),
-    main: fus([boule(0, 0, 0, 0.045, 0.9, 1, 1.2), boite(0, -0.01, 0.045, 0.07, 0.05, 0.05)]),
-    botte: fus([profil([[-0.09, 0.1], [-0.1, -0.05], [0.17, -0.05], [0.18, -0.01], [0.08, 0.04], [0.06, 0.12]], 0.1, 0.018), boite(0, -0.075, 0.035, 0.105, 0.025, 0.29)])
+    bras: membre([[-0.2, 0.001], [-0.15, 0.04], [0, 0.06], [0.5, 0.058], [1, 0.055], [1.12, 0.04], [1.18, 0.001]]),
+    avantBras: membre([[-0.16, 0.001], [-0.1, 0.04], [0, 0.055], [0.5, 0.055], [1, 0.05], [1.05, 0.001]]),
+    cuisse: membre([[-0.12, 0.001], [-0.08, 0.06], [0.05, 0.092], [0.4, 0.09], [0.9, 0.078], [1.08, 0.06], [1.15, 0.001]]),
+    tibia: membre([[-0.14, 0.001], [-0.08, 0.055], [0.05, 0.077], [0.5, 0.074], [0.9, 0.07], [1.05, 0.05]]),
+    torse: membre([[-0.24, 0.001], [-0.2, 0.09], [-0.05, 0.158], [0.15, 0.172], [0.45, 0.165], [0.75, 0.148], [0.95, 0.115], [1.08, 0.075], [1.2, 0.06]]).scale(1, 1, 0.82),
+    // gilet ouvert devant, à la couleur de la moto
+    gilet: new THREE.LatheGeometry([[0.186, -0.02], [0.196, 0.0], [0.2, 0.15], [0.193, 0.45], [0.18, 0.72], [0.158, 0.88], [0.118, 0.98], [0.108, 0.98]].map(([x, y]) => new THREE.Vector2(x, y)), 40, 0.42, Math.PI * 2 - 0.84).scale(1.06, 1, 0.92),
+    manche: new THREE.TorusGeometry(0.07, 0.016, 12, 24),
+    cou: membre([[-0.3, 0.001], [-0.2, 0.09], [0.3, 0.1], [0.9, 0.09]]),
+    main: boule(0, 0, 0.012, 0.062, 1, 0.92, 1.12),
+    botte: boule(0, -0.015, 0.045, 0.082, 1, 0.86, 1.45),
+    queue: membre([[0, 0.02], [0.05, 0.035], [0.35, 0.045], [0.75, 0.05], [0.95, 0.034], [1, 0.001]]).scale(1, 0.42, 1),
+    coussin: fus([boule(0, -0.052, 0.02, 0.026, 1.3, 0.5, 1), boule(0.03, -0.045, 0.062, 0.012, 1, 0.6, 1), boule(0, -0.045, 0.071, 0.012, 1, 0.6, 1), boule(-0.03, -0.045, 0.062, 0.012, 1, 0.6, 1)])
   })
   return pieces
 }
 
 // ---------------------------------------------------------------- les 10 têtes (origine : centre de la tête, visage vers +Z)
 function faireTete(i, matMoto) {
-  const g = new THREE.Group(), add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m }
-  const visage = (lunettes = true) => {
-    add(fus([boule(0, 0, 0, 0.108, 0.88, 1.15, 1), boule(0, -0.02, 0.108, 0.02, 0.9, 1.3, 1), boule(0.095, 0, 0, 0.026, 0.5, 1.2, 0.9), boule(-0.095, 0, 0, 0.026, 0.5, 1.2, 0.9), barre([0, -0.2, -0.02], [0, -0.05, -0.01], 0.05)]), MAT.peau)
-    add(boite(0, -0.066, 0.094, 0.05, 0.008, 0.01), MAT.rouge)
-    if (lunettes) add(fus([boule(0.04, 0.022, 0.088, 0.034, 1, 0.8, 0.5), boule(-0.04, 0.022, 0.088, 0.034, 1, 0.8, 0.5), boite(0, 0.028, 0.1, 0.05, 0.008, 0.01), new THREE.TorusGeometry(0.097, 0.005, 6, 24, Math.PI).rotateX(-Math.PI / 2).translate(0, 0.03, 0)]), MAT.verre)
-  }
-  const casque = (mat) => {
-    add(fus([new THREE.SphereGeometry(0.152, 36, 24, 0, Math.PI * 2, 0, Math.PI * 0.76).scale(0.92, 1.04, 1.06).translate(0, 0.02, -0.01), new THREE.TorusGeometry(0.125, 0.036, 14, 28, Math.PI).rotateX(Math.PI / 2 + 0.12).scale(1, 1.25, 1.15).translate(0, -0.072, 0.02), boule(0, -0.068, 0.16, 0.035, 1.3, 0.9, 0.9)]), mat)
-    add(boule(0, 0.012, 0.045, 0.118, 0.95, 0.52, 1), MAT.verre)
-    add(fus([new THREE.TorusGeometry(0.142, 0.012, 8, 36).rotateX(Math.PI / 2).scale(0.96, 2.2, 1.08).translate(0, 0.016, -0.004)]), MAT.noir)
-  }
+  const tete = faireVisage(i), g = new THREE.Group(); tete.add(g); g.scale.setScalar({ 4: 1.3, 5: 1.15 }[i] ?? 1.8); g.position.y = { 4: 0.05, 5: 0.1 }[i] ?? 0.018
+  const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m }
+  const visage = () => {}
   const laine = (c) => std(c, 0.9)
   const bord = (r, w, haut) => new THREE.LatheGeometry([[r * 0.9, 0], [r, -0.004], [melange(r, w, 0.5), -0.008], [w * 0.95, haut * 0.6], [w, haut], [w * 0.94, haut * 0.6 + 0.01], [r, 0.008]].map(([x, y]) => new THREE.Vector2(x, y)), 44)
-  if (i === 0) { casque(matMoto); add(profil([[0.05, 0.15], [0.23, 0.148], [0.24, 0.138], [0.1, 0.1]], 0.2, 0.012), matMoto); add(boite(0, 0.182, -0.01, 0.045, 0.01, 0.17), MAT.blanc) }
+  if (i === 0) { // casque ouvert, lunettes relevées sur le front
+    add(fus([new THREE.SphereGeometry(0.135, 40, 24, 0, Math.PI * 2, 0, Math.PI * 0.47).scale(0.98, 1, 1.02).translate(0, 0.025, -0.012), new THREE.TorusGeometry(0.133, 0.008, 10, 48).rotateX(Math.PI / 2).scale(0.98, 1, 1.02).translate(0, 0.038, -0.012)]), matMoto)
+    add(profil([[0.07, 0.115], [0.21, 0.11], [0.22, 0.102], [0.1, 0.08]], 0.17, 0.01), matMoto); add(boite(0, 0.162, -0.012, 0.04, 0.006, 0.14), MAT.blanc)
+    add(new THREE.TorusGeometry(0.137, 0.011, 8, 40).rotateX(Math.PI / 2 - 0.12).scale(0.99, 1.3, 1.03).translate(0, 0.075, -0.012), MAT.noir)
+  }
   if (i === 1) { visage(); const c = laine(0x7a4a22), b = add(bord(0.11, 0.24, 0.02), c); b.position.y = 0.075; const p = b.geometry.attributes.position; for (let k = 0; k < p.count; k++) p.setY(k, p.getY(k) + p.getX(k) ** 2 * 1.5); b.geometry.computeVertexNormals(); add(new THREE.LatheGeometry([[0.108, 0.07], [0.106, 0.14], [0.092, 0.2], [0.06, 0.212], [0.001, 0.19]].map(([x, y]) => new THREE.Vector2(x, y)), 36).scale(0.94, 1, 1.12), c); add(new THREE.CylinderGeometry(0.109, 0.11, 0.022, 36).scale(0.94, 1, 1.12).translate(0, 0.092, 0), MAT.noir) }
   if (i === 2) { visage(); add(new THREE.SphereGeometry(0.117, 32, 16, 0, 6.3, 0, 1.6).scale(0.95, 1, 1.05).translate(0, 0.045, -0.005), matMoto); add(profil([[0.08, 0.062], [0.24, 0.05], [0.24, 0.043], [0.08, 0.05]], 0.17, 0.005), MAT.noir); add(boule(0, 0.163, 0, 0.011), MAT.noir) }
-  if (i === 3) { visage(); const c = std(0x39e05a, 0.7, 0, { emissive: 0x0a4a14 }), pics = []; for (let k = 0; k < 9; k++) { const a = -0.75 + k * 0.32, l = 0.15 - Math.abs(k - 3.5) * 0.01; pics.push(new THREE.ConeGeometry(0.03, l, 12).scale(0.45, 1, 1.25).translate(0, 0.11 + l / 2, 0).rotateX(-a + 0.2)) } add(fus(pics), c); add(new THREE.SphereGeometry(0.11, 24, 12, 0, 6.3, 0, 1.1).scale(0.88, 1.15, 1), std(0x3a2a22, 0.95)) }
-  if (i === 4) { visage(false); add(bord(0.11, 0.4, 0.09), laine(0xd9b25c)).position.y = 0.08; add(new THREE.LatheGeometry([[0.112, 0.075], [0.1, 0.17], [0.065, 0.26], [0.03, 0.285], [0.001, 0.29]].map(([x, y]) => new THREE.Vector2(x, y)), 36), laine(0xd9b25c)); add(fus([new THREE.TorusGeometry(0.385, 0.012, 8, 48).rotateX(Math.PI / 2).translate(0, 0.16, 0), new THREE.TorusGeometry(0.111, 0.011, 8, 36).rotateX(Math.PI / 2).translate(0, 0.095, 0)]), MAT.rouge); add(fus([tube([[0.075, -0.075, 0.075], [0.045, -0.038, 0.108], [0, -0.045, 0.118], [-0.045, -0.038, 0.108], [-0.075, -0.075, 0.075]], 0.013, 24, 8), boule(0.04, 0.025, 0.09, 0.013), boule(-0.04, 0.025, 0.09, 0.013)]), MAT.noir) }
+  if (i === 3) { visage(); const c = std(0x39e05a, 0.7, 0, { emissive: 0x0a4a14 }), pics = []; for (let k = 0; k < 9; k++) { const a = -0.75 + k * 0.32, l = 0.15 - Math.abs(k - 3.5) * 0.01; pics.push(new THREE.ConeGeometry(0.03, l, 12).scale(0.45, 1, 1.25).translate(0, 0.11 + l / 2, 0).rotateX(-a + 0.2)) } add(fus(pics), c); }
+  if (i === 4) { visage(false); add(bord(0.11, 0.4, 0.09), laine(0xd9b25c)).position.y = 0.08; add(new THREE.LatheGeometry([[0.112, 0.075], [0.1, 0.17], [0.065, 0.26], [0.03, 0.285], [0.001, 0.29]].map(([x, y]) => new THREE.Vector2(x, y)), 36), laine(0xd9b25c)); add(fus([new THREE.TorusGeometry(0.385, 0.012, 8, 48).rotateX(Math.PI / 2).translate(0, 0.16, 0), new THREE.TorusGeometry(0.111, 0.011, 8, 36).rotateX(Math.PI / 2).translate(0, 0.095, 0)]), MAT.rouge); }
   if (i === 5) { visage(); add(fus([new THREE.CylinderGeometry(0.02, 0.13, 0.4, 32, 1, true).translate(0, 0.25, 0), new THREE.BoxGeometry(0.33, 0.025, 0.33).translate(0, 0.055, 0), new THREE.CylinderGeometry(0.001, 0.02, 0.012, 20).translate(0, 0.455, 0)]), std(0xff5a10, 0.55)); add(fus([new THREE.CylinderGeometry(0.075, 0.104, 0.09, 32, 1, true).translate(0, 0.21, 0), new THREE.CylinderGeometry(0.042, 0.06, 0.055, 32, 1, true).translate(0, 0.335, 0)]), MAT.blanc) }
   if (i === 6) { visage(); const p = [new THREE.CylinderGeometry(0.112, 0.108, 0.055, 36, 1, true).translate(0, 0.095, 0), new THREE.TorusGeometry(0.11, 0.01, 8, 36).rotateX(Math.PI / 2).translate(0, 0.07, 0)]; for (let k = 0; k < 7; k++) { const a = k / 7 * 6.283; p.push(new THREE.ConeGeometry(0.036, 0.085, 4).scale(1, 1, 0.3).translate(0, 0.16, 0.112).rotateY(a), boule(0, 0.207, 0.112, 0.012).rotateY(a)) } const c = MAT.or.clone(); c.side = THREE.DoubleSide; add(fus(p), c); add(fus([0, 1, 2, 3, 4, 5, 6].map((k) => boule(0, 0.095, 0.112, 0.012).rotateY(k / 7 * 6.283 + 0.45))), MAT.rouge) }
-  if (i === 7) { visage(false); add(new THREE.SphereGeometry(0.122, 32, 16, 0, 6.3, 0, 1.55).scale(0.95, 1.12, 1.05).translate(0, 0.035, 0), MAT.moteur); add(fus([new THREE.TorusGeometry(0.12, 0.013, 8, 36).rotateX(Math.PI / 2).scale(0.95, 1, 1.05).translate(0, 0.04, 0), boite(0, 0.005, 0.125, 0.018, 0.08, 0.012)]), MAT.or); for (const s of [1, -1]) for (let k = 0; k < 8; k++) { const f = (t) => [s * (0.1 + 0.11 * Math.sin(t * 1.5)), 0.08 + 0.17 * t * t, 0]; add(barre(f(k / 8), f((k + 1.1) / 8), 0.034 * (1 - k / 8.3), 0.034 * (1 - (k + 1) / 8.3)), MAT.blanc) } add(fus([boule(0, -0.1, 0.05, 0.075, 1, 1.2, 0.7), boule(0, -0.17, 0.05, 0.04, 1, 1.5, 0.7)]), std(0xa8521c, 1)); add(fus([boule(0.04, 0.012, 0.09, 0.013), boule(-0.04, 0.012, 0.09, 0.013)]), MAT.noir) }
-  if (i === 8) { const c = []; for (let k = 0; k < 10; k++) c.push(boule(0, 0, 0.075, 0.105, 0.62, 1.12, 0.85).rotateY(k / 10 * 6.283)); add(fus(c), std(0xe8690c, 0.5)); add(tube([[0, 0.1, 0], [0, 0.16, 0], [0.03, 0.2, 0.01]], 0.018, 12, 8), std(0x4a6a22, 0.9)); const f = std(0xffc040, 0.5, 0, { emissive: 0xff9010, emissiveIntensity: 1.6 }), tri = (x, y, r, a) => new THREE.CylinderGeometry(r, r, 0.03, 3).rotateX(Math.PI / 2).rotateZ(a).translate(x, y, 0.148); add(fus([tri(0.055, 0.035, 0.032, Math.PI), tri(-0.055, 0.035, 0.032, Math.PI), tri(0, -0.005, 0.015, Math.PI), ...[-2, -1, 0, 1, 2].map((k) => tri(k * 0.027, -0.05 + Math.abs(k) * 0.008, 0.02, k % 2 ? 0 : Math.PI))]), f) }
-  if (i === 9) { add(new THREE.SphereGeometry(0.17, 36, 24).translate(0, 0.01, -0.01), MAT.blanc); add(boule(0, 0.012, 0.042, 0.152, 0.96, 0.8, 1), std(0xd98a18, 0.05, 1)); add(fus([new THREE.CylinderGeometry(0.12, 0.14, 0.06, 32).translate(0, -0.15, 0), new THREE.CylinderGeometry(0.04, 0.04, 0.36, 20).rotateZ(Math.PI / 2)]), MAT.moteur) }
-  return g
+  if (i === 7) { visage(false); add(new THREE.SphereGeometry(0.122, 32, 16, 0, 6.3, 0, 1.5).scale(0.95, 1.05, 1.05).translate(0, 0.045, 0), MAT.moteur); add(fus([new THREE.TorusGeometry(0.12, 0.013, 8, 36).rotateX(Math.PI / 2).scale(0.95, 1, 1.05).translate(0, 0.04, 0)]), MAT.or); for (const s of [1, -1]) for (let k = 0; k < 8; k++) { const f = (t) => [s * (0.1 + 0.11 * Math.sin(t * 1.5)), 0.08 + 0.17 * t * t, 0]; add(barre(f(k / 8), f((k + 1.1) / 8), 0.034 * (1 - k / 8.3), 0.034 * (1 - (k + 1) / 8.3)), MAT.blanc) } }
+  if (i === 8) { // chapeau citrouille
+    const c = []; for (let k = 0; k < 10; k++) c.push(new THREE.SphereGeometry(0.075, 24, 14, 0, 6.2832, 0, 1.75).scale(0.62, 1.05, 0.9).translate(0, 0.062, 0.068).rotateY(k / 10 * 6.283)); add(fus(c), std(0xe8690c, 0.4)); add(tube([[0, 0.12, 0], [0, 0.17, 0], [0.03, 0.2, 0.01]], 0.015, 12, 8), std(0x4a6a22, 0.9)) }
+  if (i === 9) { // bulle de verre
+    const b = add(new THREE.SphereGeometry(0.168, 44, 30), new THREE.MeshPhysicalMaterial({ color: 0xdfefff, transparent: true, opacity: 0.16, roughness: 0.02, metalness: 0.2, clearcoat: 1, depthWrite: false })); b.castShadow = false
+    add(fus([new THREE.TorusGeometry(0.108, 0.02, 14, 40).rotateX(Math.PI / 2).translate(0, -0.125, 0), new THREE.CylinderGeometry(0.03, 0.03, 0.012, 20).rotateZ(Math.PI / 2).translate(0.166, 0, 0), new THREE.CylinderGeometry(0.03, 0.03, 0.012, 20).rotateZ(Math.PI / 2).translate(-0.166, 0, 0)]), MAT.blanc) }
+  return tete
 }
 
 // ---------------------------------------------------------------- posture
@@ -146,11 +149,16 @@ const POSTURES = {
   assis: { b: [0, 1.1, -0.27], u: [0, 1.52, 0.02], t: [0, 1.76, 0.14] }, debout: { b: [0, 1.24, -0.34], u: [0, 1.58, 0.04], t: [0, 1.8, 0.18] },
   1: { b: [0, 1.5, -0.52], u: [0, 1.52, -0.02], t: [0, 1.66, 0.2], mg: [0.38, 1.2, 0.36], md: [-0.38, 1.2, 0.36], pg: [0.13, 1.6, -1.42], pd: [-0.13, 1.6, -1.42] },
   2: { b: [0, 1.12, -0.25], u: [0, 1.6, -0.16], t: [0, 1.86, -0.12], mg: [0.62, 1.98, -0.1], md: [-0.62, 1.98, -0.1] },
+  4: { b: [0, 2.02, 0.22], u: [0, 1.6, 0.28], t: [0, 1.36, 0.42], mg: [0.38, 1.2, 0.36], md: [-0.38, 1.2, 0.36], pg: [0.16, 2.86, 0.05], pd: [-0.16, 2.86, 0.3] },
+  5: { b: [0, 1.88, -0.3], u: [0, 2.36, -0.22], t: [0, 2.62, -0.18], mg: [0.74, 2.42, -0.1], md: [-0.74, 2.42, -0.3], pg: [0.1, 1.08, -0.08], pd: [-0.1, 1.08, -0.52] },
+  6: { b: [0, 1.16, -0.08], u: [0, 1.24, -0.56], t: [0, 1.4, -0.78], mg: [0.3, 1.42, -0.86], md: [-0.3, 1.42, -0.86], pg: [0.2, 1.42, 0.72], pd: [-0.2, 1.42, 0.72] },
+  7: { b: [0, 2.35, -0.35], u: [0, 2.6, 0.06], t: [0, 2.8, 0.24], mg: [0.74, 2.72, 0.05], md: [-0.74, 2.72, 0.05], pg: [0.18, 2.3, -1.2], pd: [-0.18, 2.3, -1.2] },
   3: { b: [-0.08, 1.2, -0.25], u: [-0.05, 1.6, 0.02], t: [-0.04, 1.84, 0.12], pg: [-0.42, 1.28, 0.42] }
 }
 const COTE_BRAS = V(1, 0.1, -0.35)
 
 export class Avatar {
+  static couches = COUCHES // réduit sur les ordinateurs lents
   constructor(scene, profil, numero = 1) {
     this.scene = scene; this.J = Array.from({ length: N }, () => V()); this.fige = this.J.map((j) => j.clone()); this.but = this.J.map((j) => j.clone())
     this.racine = new THREE.Group(); this.moto = new THREE.Group(); this.racine.add(this.moto); scene.add(this.racine)
@@ -163,7 +171,7 @@ export class Avatar {
   habiller(profil) {
     this.moto.clear(); if (this.pilote) this.racine.remove(this.pilote); if (this.nom) this.racine.remove(this.nom)
     this.profil = profil
-    const P = fabriquer(), couleur = new THREE.Color(MOTOS[profil.moto][1]), plastique = std(couleur, 0.32), tenue = std(couleur.clone().multiplyScalar(0.8), 0.85), protection = std(0x202226, 0.5)
+    const P = fabriquer(), couleur = new THREE.Color(MOTOS[profil.moto][1]), plastique = new THREE.MeshPhysicalMaterial({ color: couleur, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.18 }), tissu = std(couleur.clone().multiplyScalar(0.72), 0.92, 0, { side: THREE.DoubleSide }), an = profil.tete
     const mats = { ...MAT, plastique }, mettre = (g, jeu) => { for (const [k, geo] of Object.entries(jeu)) { const m = new THREE.Mesh(geo, k === 'plastique' && !plastique.double ? Object.assign(plastique, { side: THREE.DoubleSide, double: true }) : mats[k]); m.castShadow = m.receiveShadow = true; g.add(m) } }
     this.corps = new THREE.Group(); mettre(this.corps, P.corps); this.moto.add(this.corps)
     this.train = new THREE.Group(); this.pivot = new THREE.Group(); this.pivot.position.set(0, 1.1, 0.43); this.pivot.rotation.x = -0.36; this.pivot.add(this.train)
@@ -174,14 +182,15 @@ export class Avatar {
     const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.13), new THREE.MeshStandardMaterial({ map: num, roughness: 0.5 })); plaque.position.set(0, 1.075, 0.588); plaque.rotation.x = -0.28; dd.add(plaque)
 
     this.pilote = new THREE.Group(); this.os = []
-    const os = (geo, mat, a, b) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; m.a = a; m.b = b; this.pilote.add(m); this.os.push(m) }
-    for (const s of [0, 1]) { os(P.bras, tenue, 3 + s, 5 + s); os(P.avantBras, tenue, 5 + s, 7 + s); os(P.cuisse, MAT.tissu, 9 + s, 11 + s); os(P.tibia, MAT.blanc, 11 + s, 13 + s) }
-    os(P.cou, MAT.peau, 1, 2)
-    const seul = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; this.pilote.add(m); return m }
-    this.torse = seul(P.torse, tenue); this.plastron = seul(P.plastron, protection)
-    const dos = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshStandardMaterial({ map: num, roughness: 0.7 })); dos.position.set(0, 0.37, -0.149); dos.rotation.y = Math.PI; this.plastron.add(dos)
-    this.mains = [seul(P.main, MAT.noir), seul(P.main, MAT.noir)]; this.bottes = [seul(P.botte, MAT.blanc), seul(P.botte, MAT.blanc)]; this.genoux = [seul(P.genou, plastique), seul(P.genou, plastique)]
-    this.tete = faireTete(profil.tete, plastique); this.tete.scale.setScalar(1.18); this.pilote.add(this.tete)
+    const os = (geo, zone, a, b) => { const m = poilu(geo, an, zone); m.a = a; m.b = b; this.pilote.add(m); this.os.push(m) }
+    for (const s of [0, 1]) { os(P.bras, 1, 3 + s, 5 + s); os(P.avantBras, 1, 5 + s, 7 + s); os(P.cuisse, 1, 9 + s, 11 + s); os(P.tibia, 1, 11 + s, 13 + s) }
+    os(P.cou, 1, 1, 2)
+    const mis = (m) => { this.pilote.add(m); return m }, net = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; return m }
+    this.torse = mis(poilu(P.torse, an, 0)); this.gilet = mis(new THREE.Group()); this.gilet.add(net(P.gilet, tissu))
+    const dos = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.38), new THREE.MeshStandardMaterial({ map: num, roughness: 0.8 })); dos.position.set(0, 0.45, -0.187); dos.rotation.y = Math.PI; dos.rotation.x = -0.03; this.gilet.add(dos)
+    this.mains = [0, 1].map(() => { const m = mis(poilu(P.main, an, 3, 0.014)); m.add(net(P.coussin, coussinets)); return m }); this.bottes = [0, 1].map(() => mis(poilu(P.botte, an, 3, 0.018)))
+    this.queue = mis(poilu(P.queue, an, 6, an === 0 || an === 7 ? 0.05 : 0.025)); if ([3, 4, 5].includes(an)) this.queue.scale.y = 0.3
+    this.tete = mis(faireTete(profil.tete, plastique)); this.fourrures = []; this.pilote.traverse((m) => { if (m.fourrure) this.fourrures.push(m) })
     this.racine.add(this.pilote)
     const c = document.createElement('canvas').getContext('2d'); c.font = '700 44px Bahnschrift, "Arial Narrow", sans-serif'
     const l = Math.ceil(c.measureText(profil.nom).width) + 44
@@ -234,7 +243,10 @@ export class Avatar {
     const b = pt('b'), u = pt('u'), t = pt('t'), dir = this.train.rotation.y
     const guidon = (s) => [s * 0.38 + Math.sin(dir) * 0.02, 1.2, 0.35 - s * dir * 0.36], mg = pt('mg', guidon(1), 0), md = pt('md', guidon(-1), 0), pg = pt('pg', [0.2, 0.5, -0.08], 0), pd = pt('pd', [-0.2, 0.5, -0.08], 0)
     if (this.coup) { const c = this.coup, f = Math.sin(Math.PI * Math.min(1, c.t * 1.15)), s = c.cote; if (c.genre) (s > 0 ? pg : pd).lerp(V(s * 0.95, 0.95, 0.1), f); else (s > 0 ? mg : md).lerp(V(s * 0.8, 1.55, 0.25), f); u.x += s * 0.08 * f }
-    const M = this.moto.matrixWorld
+    let M = this.moto.matrixWorld
+    if (e.pose === 7) { // le pilote plane pendant que la moto tourne toute seule sous lui
+      this.qFixe ??= e.q.clone(); M = new THREE.Matrix4().compose(V(0, -GARDE, 0).applyQuaternion(this.qFixe).add(e.c), this.qFixe, V(1, 1, 1))
+    } else this.qFixe = null
     B[0].copy(b); B[1].copy(u); B[2].copy(t)
     for (const s of [0, 1]) {
       const g = s ? -1 : 1
@@ -242,7 +254,7 @@ export class Avatar {
       ik(B[3 + s], B[7 + s], 0.29, 0.28, V(COTE_BRAS.x * g, COTE_BRAS.y, COTE_BRAS.z), B[5 + s]); ik(B[9 + s], B[13 + s], 0.44, 0.46, V(g * 0.28, 0.35, 1), B[11 + s])
     }
     for (const j of B) j.applyMatrix4(M)
-    this.qCorps.copy(this.moto.quaternion)
+    this.qCorps.copy(e.pose === 7 ? this.qFixe : this.moto.quaternion); if (this.poseVue === 4) this.qCorps.multiply(Q().setFromAxisAngle(V(1, 0, 0), 2.6 * k))
   }
   aPied(dt, e) {
     const c = e.course ?? 0, B = this.but; this.phase += dt * 11 * c
@@ -260,17 +272,17 @@ export class Avatar {
     const J = this.J, d = V(), av = V(0, 0, 1).applyQuaternion(this.qCorps)
     for (const m of this.os) { d.copy(J[m.b]).sub(J[m.a]); m.position.copy(J[m.a]); m.scale.y = d.length(); m.quaternion.setFromUnitVectors(Y, d.normalize()) }
     const u = V().copy(J[1]).sub(J[0]).normalize(), g = V().copy(J[3]).sub(J[4]).normalize(); base(g.cross(u).normalize(), u, this.torse.quaternion)
-    this.torse.position.copy(J[0]); this.torse.scale.y = 0.5; this.plastron.position.copy(J[0]); this.plastron.quaternion.copy(this.torse.quaternion)
-    this.tete.position.copy(J[2]); this.tete.quaternion.copy(this.qCorps)
+    this.torse.position.copy(J[0]); this.torse.scale.y = 0.5; this.gilet.position.copy(J[0]); this.gilet.quaternion.copy(this.torse.quaternion); this.gilet.scale.y = 0.5
+    this.queue.position.set(0, -0.02, -0.12).applyQuaternion(this.torse.quaternion).add(J[0]); this.balance = (this.balance ?? 0) + 0.05; this.queue.quaternion.copy(this.torse.quaternion).multiply(Q().setFromEuler(new THREE.Euler(-1.05, Math.sin(this.balance) * 0.25, Math.sin(this.balance * 0.7) * 0.3)))
+    this.tete.position.copy(V(0, -0.045, 0.02).applyQuaternion(this.qCorps).add(J[2])); this.tete.quaternion.copy(this.qCorps)
     for (const s of [0, 1]) {
       const p = J[13 + s], t = d.copy(J[11 + s]).sub(p).normalize()
       this.bottes[s].position.copy(p); base(this.mode === 'chute' ? V().copy(av).addScaledVector(t, 0.01) : av, this.mode === 'chute' ? t.clone() : V(0, 1, 0).applyQuaternion(this.qCorps).lerp(t, 0.25).normalize(), this.bottes[s].quaternion)
-      this.genoux[s].position.copy(J[11 + s]); base(av, V().copy(J[9 + s]).sub(J[13 + s]).normalize(), this.genoux[s].quaternion)
       this.mains[s].position.copy(J[7 + s]); this.mains[s].quaternion.copy(this.qCorps)
     }
     if (camera) {
       const l = camera.position.distanceTo(J[2]), h = borne(l * 0.034, 0.26, 9)
-      this.nom.position.copy(J[2]); this.nom.position.y += 0.52 + h * 0.6; this.nom.scale.set(h * this.nom.ratio, h, 1)
+      this.nom.position.copy(J[2]); this.nom.position.y += (this.profil.tete === 5 ? 0.86 : 0.62) + h * 0.6; const nc = l < 7 ? COUCHES : l < 14 ? 12 : l < 30 ? 6 : 0; for (const f of this.fourrures) { f.count = Math.min(nc, Avatar.couches); f.visible = nc > 0 } this.nom.scale.set(h * this.nom.ratio, h, 1)
     }
   }
 }

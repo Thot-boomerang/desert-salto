@@ -37,6 +37,14 @@ const SONS = {
   coup: () => { souffle(0.12, 1800, 0.7, 'lowpass', 300); note(170, 0.14, 0.6, 'sine', 0, 60) }, vent: () => souffle(0.18, 900, 0.25, 'bandpass', 2400),
   choc: () => { souffle(0.18, 2600, 0.5, 'bandpass'); note(110, 0.15, 0.5, 'sine', 0, 50) }, nitro: () => souffle(1.6, 500, 0.6, 'bandpass', 3000), grind: () => souffle(0.4, 4200, 0.3, 'bandpass'),
   objet: () => { note(660, 0.12, 0.3); note(990, 0.22, 0.3, 'triangle', 0.09) }, figure: (v) => [0, 4, 7, 12].slice(0, 2 + Math.round(v * 2)).forEach((n, i) => note(440 * 2 ** (n / 12), 0.25, 0.22, 'triangle', i * 0.07)),
+  bois: () => { souffle(0.16, 2400, 0.8, 'bandpass', 700); souffle(0.3, 500, 0.6); note(150, 0.1, 0.4, 'square', 0, 70) }, klaxon: () => { note(370, 0.5, 0.18, 'sawtooth'); note(466, 0.5, 0.18, 'sawtooth') },
+  pleine: () => [0, 7, 12, 19, 24].forEach((n, i) => note(330 * 2 ** (n / 12), 0.3, 0.25, 'square', i * 0.06)), furie: () => { souffle(1.3, 300, 0.8, 'bandpass', 5000); [0, 3, 7, 12].forEach((n) => note(220 * 2 ** (n / 12), 1.2, 0.14, 'sawtooth', 0, 440 * 2 ** (n / 12))) },
+  tir: (v) => { souffle(0.08, 2600, 0.5 * v, 'lowpass', 300); note(190, 0.06, 0.35 * v, 'square', 0, 60) }, fusee: (v) => { souffle(0.7, 2600, 0.8 * v, 'bandpass', 500); note(90, 0.2, 0.6 * v, 'sine', 0, 40) }, vide: () => souffle(0.05, 3000, 0.3, 'bandpass'),
+  boum: (v) => { souffle(1.1, 900, v, 'lowpass', 60); note(80, 0.7, 0.9 * v, 'sine', 0, 26) },
+  defile: () => note(700 + Math.random() * 500, 0.05, 0.16, 'square'), gagne: () => [0, 4, 7, 12, 16].forEach((n, i) => note(523 * 2 ** (n / 12), 0.16, 0.22, 'square', i * 0.05)),
+  bouclier: () => { note(900, 0.4, 0.4, 'sine', 0, 300); souffle(0.3, 3500, 0.3, 'bandpass', 900) }, ressort: () => note(180, 0.45, 0.5, 'triangle', 0, 900), foudre: () => { souffle(1.4, 5000, 1, 'lowpass', 90); note(60, 1, 0.7, 'sawtooth', 0, 30) },
+  etoile: () => [0, 4, 7, 12, 7, 4, 0, 4, 7, 12].forEach((n, i) => note(660 * 2 ** (n / 12), 0.11, 0.2, 'square', i * 0.09)), glisse: () => note(1200, 0.5, 0.4, 'sine', 0, 200), encre: () => { souffle(0.3, 500, 0.8, 'lowpass', 120); note(200, 0.3, 0.4, 'sine', 0, 70) },
+  tole: () => { souffle(0.25, 2800, 0.5, 'bandpass', 900); note(320, 0.3, 0.3, 'square', 0, 90) }, mou: () => { souffle(0.18, 700, 0.7, 'lowpass', 150); note(130, 0.12, 0.4, 'sine', 0, 60) }, terre: () => { souffle(0.22, 4200, 0.6, 'bandpass', 1800); note(1500, 0.08, 0.15, 'triangle', 0.03) },
   bip: () => note(520, 0.15, 0.35, 'square'), go: () => note(1040, 0.5, 0.35, 'square'), demarre: () => { souffle(0.25, 300, 0.7); note(45, 0.4, 0.5, 'sawtooth', 0.05, 90) }, fin: () => [0, 4, 7, 12, 16].forEach((n, i) => note(330 * 2 ** (n / 12), 0.5, 0.25, 'triangle', i * 0.13))
 }
 export const jouer = (nom, v = 1) => { if (ctx && ctx.state === 'running') SONS[nom]?.(v) }

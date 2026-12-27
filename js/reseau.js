@@ -13,15 +13,20 @@ const liste = (l) => (Array.isArray(l) ? l.slice(0, MAX_JOUEURS).map(joueurPropr
 // Tout ce qui arrive d'un autre navigateur est remis en forme ici, jamais cru sur parole.
 const LIRE = {
   bonjour: (m) => profilPropre(m.profil),
-  bienvenue: (m) => ({ id: txt(m.id, 60), phase: m.phase === 'jeu' ? 'jeu' : 'salon', reste: nb(m.reste), joueurs: liste(m.joueurs) }),
+  bienvenue: (m) => ({ id: txt(m.id, 60), phase: m.phase === 'jeu' ? 'jeu' : 'salon', reste: nb(m.reste), tours: (Array.isArray(m.tours) ? m.tours.slice(0, 400) : []).map((v) => ent(v, 99999)), joueurs: liste(m.joueurs) }),
   joueurs: (m) => ({ joueurs: liste(m.joueurs) }),
   depart: (m) => ({ duree: ent(m.duree, 3600) }), temps: (m) => ({ reste: nb(m.reste) }), fin: (m) => ({ joueurs: liste(m.joueurs) }), plein: () => ({}),
-  s: (m) => ({ t: nb(m.t, 1e13), m: ent(m.m, 5), p: vec(m.p, 3), q: vec(m.q, 4), v: vec(m.v, 3), d: nb(m.d, 1), o: ent(m.o, 3), r: vec(m.r, 3), h: nb(m.h, 100), c: nb(m.c, 1), n: ent(m.n, 1e7), i: !!m.i, g: nb(m.g, 1), z: !!m.z, u: !!m.u }),
-  coup: (m) => ({ a: txt(m.a, 60), g: m.g ? 1 : 0, d: vec(m.d, 2).map((v) => Math.max(-1, Math.min(1, v))), c: m.c < 0 ? -1 : 1 }),
-  tombe: (m) => ({ par: txt(m.par, 60) }), objet: (m) => ({ n: ent(m.n, 999) })
+  s: (m) => ({ t: nb(m.t, 1e13), m: ent(m.m, 5), p: vec(m.p, 3), q: vec(m.q, 4), v: vec(m.v, 3), d: nb(m.d, 1), o: ent(m.o, 7), f: !!m.f, r: vec(m.r, 3), h: nb(m.h, 100), c: nb(m.c, 1), n: ent(m.n, 1e7), i: !!m.i, g: nb(m.g, 1), z: !!m.z, u: !!m.u, w: ent(m.w, 2), y: ent(m.y, 7) }),
+  coup: (m) => ({ a: txt(m.a, 60), g: ent(m.g, 4), d: vec(m.d, 2).map((v) => Math.max(-1, Math.min(1, v))), c: m.c < 0 ? -1 : 1 }),
+  tir: (m) => ({ a: txt(m.a, 60), g: ent(m.g, 4), p: vec(m.p, 3), v: vec(m.v, 3) }),
+  tombe: (m) => ({ par: txt(m.par, 60) }), objet: (m) => ({ n: ent(m.n, 1999), g: ent(m.g, 99999) }),
+  effet: (m) => ({ g: ent(m.g, 1) }), piege: (m) => ({ n: ent(m.n, 1e7), p: vec(m.p, 3) }), finpiege: (m) => ({ n: ent(m.n, 1e7) })
 }
-const DU_JOUEUR = new Set(['s', 'coup', 'tombe', 'objet'])
+const DU_JOUEUR = new Set(['s', 'coup', 'tir', 'tombe', 'objet', 'effet', 'piege', 'finpiege'])
 const lire = (m) => (m && typeof m === 'object' && Object.hasOwn(LIRE, m.k) ? { ...LIRE[m.k](m), k: m.k } : null)
+
+// shortcut: pas de relais (les gratuits sans compte ne répondent plus), en prendre un si un pote reste bloqué par sa box.
+const OPTIONS = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } }
 
 export class Reseau {
   constructor(recevoir) { this.recevoir = recevoir; this.liens = new Map(); this.joueurs = []; this.hote = false; this.id = '' }
@@ -30,7 +35,7 @@ export class Reseau {
     this.hote = true
     this.code = Array.from(crypto.getRandomValues(new Uint8Array(6)), (v) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[v % 31]).join('')
     return new Promise((ok, non) => {
-      const p = this.peer = new Peer(PREFIXE + this.code)
+      const p = this.peer = new Peer(PREFIXE + this.code, OPTIONS)
       p.on('open', (id) => { if (this.id) return; this.id = id; this.joueurs = [{ ...profil, id, numero: 1, score: 0 }]; ok(this.code) })
       p.on('error', (e) => { if (!this.id) non(new Error('Impossible d’ouvrir le serveur. Vérifie ta connexion et réessaie.')); else console.warn(e) })
       p.on('disconnected', () => setTimeout(() => { if (!p.destroyed) p.reconnect() }, 1500)) // sinon plus personne ne pourrait entrer
@@ -62,14 +67,14 @@ export class Reseau {
 
   rejoindre(code, profil) {
     return new Promise((ok, non) => {
-      const p = this.peer = new Peer(); let entre = false
+      const p = this.peer = new Peer(OPTIONS); let entre = false
       const rater = (t) => { clearTimeout(delai); if (!entre) { non(new Error(t)); p.destroy() } }
-      const delai = setTimeout(() => rater('Le serveur ne répond pas. Demande à l’hôte s’il a toujours la page ouverte.'), 20000)
+      const delai = setTimeout(() => rater('Le serveur ne répond pas. Vérifie que l’hôte a la page ouverte. Si oui, ta box bloque sûrement la connexion : essaie avec le partage de connexion de ton téléphone.'), 20000)
       p.on('error', (e) => rater(e.type === 'peer-unavailable' ? 'Ce serveur n’existe plus. Demande un nouveau lien à l’hôte.' : 'Connexion impossible. Vérifie ta connexion et réessaie.'))
       p.on('open', () => {
         const c = p.connect(PREFIXE + code, { reliable: false, serialization: 'json' })
         c.on('open', () => c.send({ k: 'bonjour', profil }))
-        const perdu = () => { if (!entre) return rater('Le serveur a coupé la connexion.'); if (!this.fini) { this.fini = true; this.recevoir({ k: 'perdu' }) } }
+        const perdu = () => { if (!entre) return rater('Connexion bloquée, sûrement par ta box ou celle de l’hôte. Essaie avec le partage de connexion de ton téléphone.'); if (!this.fini) { this.fini = true; this.recevoir({ k: 'perdu' }) } }
         c.on('close', perdu); c.on('iceStateChanged', (s) => { if (s === 'failed') perdu() })
         c.on('data', (brut) => {
           const m = lire(brut); if (!m) return

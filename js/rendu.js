@@ -3,11 +3,11 @@ import * as THREE from '../vendor/three.module.js'
 import { mergeGeometries, mergeVertices } from '../vendor/BufferGeometryUtils.js'
 import * as M from './monde.js'
 
-export const SOLEIL = new THREE.Vector3(0.62, 0.52, 0.42).normalize()
-const BRUME = new THREE.Color(0.80, 0.56, 0.38)
+export const SOLEIL = new THREE.Vector3(0.66, 0.40, 0.45).normalize()
+const BRUME = new THREE.Color(0.36, 0.25, 0.27)
 
 // Une texture de bruit : R grandes taches, G grain, B rides de sable, A fissures.
-function textureBruit() {
+export function textureBruit() {
   const T = 512, d = new Uint8Array(T * T * 4), oct = (v) => M.borne(v * 255, 0, 255)
   for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
     const u = i / T, v = j / T, k = (j * T + i) * 4, w = M.fbm(u * 8, v * 8, 2, 8)
@@ -23,7 +23,7 @@ function textureBruit() {
 }
 
 // Matière standard dont la couleur, le relief fin et la rugosité sont calculés à partir de la position dans le monde.
-function matiereMonde(bruit, params, { couleur, relief = '', extra = false }) {
+export function matiereMonde(bruit, params, { couleur, relief = '', extra = false }) {
   const m = new THREE.MeshStandardMaterial(params)
   m.onBeforeCompile = (s) => {
     s.uniforms.tBruit = { value: bruit }
@@ -46,13 +46,14 @@ function matiereMonde(bruit, params, { couleur, relief = '', extra = false }) {
           vec4 a = tri(p * 0.045, w), b = tri(p * 0.21, w);
           creux = a.a * 0.6 + b.a * 0.4;
           float bande = texture2D(tBruit, vec2(p.y * 0.021 + a.r * 0.09, 0.37)).r, fine = texture2D(tBruit, vec2(p.y * 0.13 + a.r * 0.12, 0.71)).r;
-          vec3 c = mix(vec3(0.27, 0.075, 0.03), vec3(0.56, 0.23, 0.09), smoothstep(0.32, 0.62, bande));
-          c = mix(c, vec3(0.72, 0.42, 0.22), smoothstep(0.58, 0.72, fine) * 0.55);
+          vec3 c = mix(vec3(0.21, 0.075, 0.042), vec3(0.42, 0.20, 0.105), smoothstep(0.32, 0.62, bande));
+          c = mix(c, vec3(0.55, 0.36, 0.22), smoothstep(0.58, 0.72, fine) * 0.55);
           return c * (0.45 + 0.75 * creux) * (0.8 + 0.4 * b.g);
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n vec3 nm = normalize(vNm); float loin = smoothstep(140.0, 20.0, length(vMonde - cameraPosition));\n${couleur}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = rug;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n { vec3 g = vec3(0.0); ${relief} normal = normalize((viewMatrix * vec4(normalize(nm - (g - nm * dot(g, nm))), 0.0)).xyz); }`)
+      .replace('#include <fog_fragment>', 'float fgF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth); vec2 fgD = normalize(vMonde.xz - cameraPosition.xz); gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, vec3(1.15, 0.55, 0.23), pow(max(0.0, dot(fgD, vec2(0.826, 0.563))), 3.0) * 0.8), fgF);')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directDiffuse *= vExtra.y; reflectedLight.directSpecular *= vExtra.y;')
   }
   m.customProgramCacheKey = () => couleur + relief + extra
@@ -69,23 +70,26 @@ export function creerDecor(scene, renderer) {
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `varying vec3 d; uniform vec3 s; uniform sampler2D tBruit; uniform float t;
       void main(){ vec3 v = normalize(d); float h = max(v.y, 0.0), c = max(dot(v, s), 0.0);
-        vec3 col = mix(vec3(0.80, 0.56, 0.38), vec3(0.42, 0.52, 0.62), smoothstep(0.0, 0.22, h));
-        col = mix(col, vec3(0.10, 0.22, 0.46), smoothstep(0.15, 0.85, h));
-        col += vec3(1.0, 0.62, 0.30) * (pow(c, 6.0) * 0.28 + pow(c, 60.0) * 0.6) + vec3(1.0, 0.9, 0.7) * smoothstep(0.9993, 0.9997, c) * 14.0;
+        vec2 az = normalize(v.xz + 1e-5); float cote = pow(max(0.0, dot(az, normalize(s.xz))) , 2.0);
+        vec3 col = mix(mix(vec3(0.34, 0.23, 0.27), vec3(1.25, 0.60, 0.24), cote), vec3(0.24, 0.21, 0.33), smoothstep(0.0, 0.3, h));
+        col = mix(col, vec3(0.075, 0.085, 0.19), smoothstep(0.15, 0.85, h));
+        col += vec3(1.0, 0.62, 0.30) * (pow(c, 8.0) * 0.5 + pow(c, 90.0) * 1.6) + vec3(1.0, 0.9, 0.7) * smoothstep(0.9993, 0.9997, c) * 14.0;
         vec2 uv = v.xz / (h + 0.18) * 0.09 + t * 0.0006;
         float n = texture2D(tBruit, uv).r * 0.65 + texture2D(tBruit, uv * vec2(2.3, 4.1)).r * 0.35;
-        col = mix(col, vec3(1.0, 0.86, 0.72) * (0.9 + 0.5 * c), smoothstep(0.52, 0.8, n) * smoothstep(0.04, 0.3, h) * 0.6);
+        float n2 = texture2D(tBruit, uv + s.xz * 0.03).r * 0.65 + texture2D(tBruit, (uv + s.xz * 0.03) * vec2(2.3, 4.1)).r * 0.35;
+        vec3 nue = mix(vec3(0.13, 0.115, 0.17), mix(vec3(0.42, 0.30, 0.34), vec3(1.7, 0.80, 0.34), pow(c, 2.0)), clamp(0.35 + (n - n2) * 4.5, 0.0, 1.0));
+        col = mix(col, nue, smoothstep(0.40, 0.66, n) * smoothstep(0.0, 0.16, h) * 0.85);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` }))
   ciel.frustumCulled = false; ciel.renderOrder = -1
   const sc = new THREE.Scene(); sc.add(ciel)
-  const sol = new THREE.Mesh(new THREE.CircleGeometry(2500, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.42, 0.24, 0.12) })); sc.add(sol)
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(sc, 0, 1, 5000).texture; scene.environmentIntensity = 0.75
+  const sol = new THREE.Mesh(new THREE.CircleGeometry(2500, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.24, 0.13, 0.08) })); sc.add(sol)
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(sc, 0, 1, 5000).texture; scene.environmentIntensity = 0.95
   scene.add(ciel)
 
-  const lumiere = new THREE.DirectionalLight(new THREE.Color(1, 0.84, 0.64), 4.2)
+  const lumiere = new THREE.DirectionalLight(new THREE.Color(1, 0.68, 0.38), 5.8)
   lumiere.castShadow = true; lumiere.shadow.mapSize.set(2048, 2048); lumiere.shadow.normalBias = 0.03; lumiere.shadow.bias = -0.0001
   Object.assign(lumiere.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 190 })
   scene.add(lumiere, lumiere.target)
@@ -95,7 +99,7 @@ export function creerDecor(scene, renderer) {
   const lx = SOLEIL.x / Math.hypot(SOLEIL.x, SOLEIL.z), lz = SOLEIL.z / Math.hypot(SOLEIL.x, SOLEIL.z), tan = SOLEIL.y / Math.hypot(SOLEIL.x, SOLEIL.z)
   for (let j = 0; j < O; j++) for (let i = 0; i < O; i++) {
     const x = i * 4 - M.DEMI, z = j * 4 - M.DEMI, h = M.hauteur(x, z) + 1; let o = 1
-    for (let s = 6; s < 170 && o > 0; s += 5) { const X = x + lx * s, Z = z + lz * s; if (Math.abs(X) < M.DEMI && Math.abs(Z) < M.DEMI) o = Math.min(o, M.borne(0.5 + (h + tan * s - M.hauteur(X, Z)) / (2 + s * 0.05), 0, 1)) }
+    for (let s = 6; s < 260 && o > 0; s += 5) { const X = x + lx * s, Z = z + lz * s; if (Math.abs(X) < M.DEMI && Math.abs(Z) < M.DEMI) o = Math.min(o, M.borne(0.5 + (h + tan * s - M.hauteur(X, Z)) / (2 + s * 0.05), 0, 1)) }
     ombre[j * O + i] = o
   }
   const lireOmbre = (x, z) => {
@@ -108,11 +112,11 @@ export function creerDecor(scene, renderer) {
     extra: true,
     couleur: `
       vec4 g1 = texture2D(tBruit, vMonde.xz * 0.006), g2 = texture2D(tBruit, vMonde.xz * 0.07), g3 = texture2D(tBruit, vMonde.xz * 0.9);
-      vec3 sable = mix(vec3(0.58, 0.30, 0.125), vec3(0.76, 0.46, 0.22), smoothstep(0.3, 0.7, g1.r * 0.7 + g2.r * 0.3));
+      vec3 sable = mix(vec3(0.40, 0.235, 0.135), vec3(0.58, 0.37, 0.225), smoothstep(0.3, 0.7, g1.r * 0.7 + g2.r * 0.3));
       sable *= 0.86 + 0.28 * mix(0.5, g3.g, loin);
       float cr; vec3 ro = roche(vMonde, nm, cr);
       float rocheux = smoothstep(0.86, 0.72, nm.y + (g2.a - 0.6) * 0.16 + (g1.r - 0.5) * 0.12) * (1.0 - vExtra.x);
-      vec3 terre = mix(vec3(0.30, 0.135, 0.055), vec3(0.42, 0.20, 0.085), g2.r) * (0.75 + 0.5 * mix(0.5, g3.g, loin));
+      vec3 terre = mix(vec3(0.27, 0.15, 0.085), vec3(0.38, 0.215, 0.12), g2.r) * (0.75 + 0.5 * mix(0.5, g3.g, loin));
       diffuseColor.rgb = mix(mix(sable, terre, vExtra.x * 0.9), ro, rocheux);
       rug = mix(0.96, 0.85, rocheux);`,
     relief: `
@@ -171,6 +175,8 @@ export function creerDecor(scene, renderer) {
     return g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2)
   }
 
+  const lueur = toile(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64) })
+  const halo = (x, y, z, t, couleur, op) => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: lueur, color: couleur, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending })); h.scale.setScalar(t); h.position.set(x, y, z); scene.add(h); return h }
   // ---- skatepark
   {
     const p = 0.5, nx = M.PARC_X * 2 / p + 1, nz = M.PARC_Z * 2 / p + 1, pos = new Float32Array(nx * nz * 3), nor = new Float32Array(nx * nz * 3), ind = [], n = new THREE.Vector3()
@@ -186,7 +192,7 @@ export function creerDecor(scene, renderer) {
     ajouter(g, matiereMonde(bruit, {}, {
       couleur: `
         vec4 a = texture2D(tBruit, vMonde.xz * 0.02), b = texture2D(tBruit, vMonde.xz * 0.21), c = texture2D(tBruit, vMonde.xz * 1.3);
-        vec3 bet = vec3(0.46, 0.43, 0.39) * (0.72 + 0.42 * a.r + 0.14 * (c.g - 0.5) * loin);
+        vec3 bet = vec3(0.27, 0.255, 0.265) * (0.72 + 0.42 * a.r + 0.14 * (c.g - 0.5) * loin);
         vec2 q = abs(fract(vMonde.xz / 5.0) - 0.5); float joint = smoothstep(0.494, 0.4975, max(q.x, q.y)) * smoothstep(0.97, 0.995, nm.y);
         float rampe = smoothstep(0.996, 0.98, nm.y);
         vec3 peint = vMonde.y < -0.15 ? vec3(0.03, 0.30, 0.34) : abs(vMonde.x) < 30.0 && abs(vMonde.z) < 34.0 ? vec3(0.62, 0.16, 0.035) : vec3(0.05, 0.22, 0.27);
@@ -195,13 +201,13 @@ export function creerDecor(scene, renderer) {
         // grandes bandes peintes au sol
         float d = vMonde.x * 0.8 + vMonde.z * 0.6, band = step(0.0, sin(d * 0.35)) * step(abs(vMonde.x + 60.0), 9.0) * step(abs(vMonde.z), 20.0);
         float rond = smoothstep(0.35, 0.2, abs(length(vMonde.xz - vec2(${M.BOWL.x}.0, ${M.BOWL.z}.0)) - 16.0));
-        bet = mix(bet, mix(vec3(0.72, 0.68, 0.6), vec3(0.62, 0.16, 0.035), band), (step(abs(vMonde.x + 60.0), 9.0) * step(abs(vMonde.z), 20.0) * 0.8 + rond) * (1.0 - rampe) * use);
+        bet = mix(bet, mix(vec3(0.5, 0.46, 0.4), vec3(0.55, 0.13, 0.03), band), (step(abs(vMonde.x + 60.0), 9.0) * step(abs(vMonde.z), 20.0) * 0.8 + rond) * (1.0 - rampe) * use);
         // sable poussé par le vent
         float sab = smoothstep(0.56, 0.75, a.r + 0.25 * smoothstep(70.0, 95.0, abs(vMonde.x)) + 0.25 * smoothstep(48.0, 65.0, abs(vMonde.z))) * nm.y;
-        bet = mix(bet, vec3(0.66, 0.38, 0.17), sab * 0.75);
+        bet = mix(bet, vec3(0.50, 0.27, 0.125), sab * 0.75);
         // traces de pneus
         bet *= 1.0 - 0.3 * smoothstep(0.86, 0.98, texture2D(tBruit, vMonde.xz * vec2(0.031, 0.16)).a) * smoothstep(0.45, 0.65, b.r) * (1.0 - sab);
-        diffuseColor.rgb = bet * (1.0 - 0.55 * joint); rug = mix(0.85, 0.78, rampe) + 0.12 * sab;`,
+        diffuseColor.rgb = bet * (1.0 - 0.55 * joint); vec2 lp = vec2(abs(abs(vMonde.x) - 46.0) > 23.0 ? (abs(vMonde.x) < 23.0 ? abs(vMonde.x) : 90.0 - abs(vMonde.x)) : 60.0, 58.0 - abs(vMonde.z)); totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.9 * exp(-dot(lp, lp) / 130.0); rug = mix(0.85, 0.78, rampe) + 0.12 * sab;`,
       relief: 'vec2 r = pente(vMonde.xz * 0.4, 1, 0.003) * 0.35 * loin; g = vec3(r.x, 0.0, r.y);'
     }), false)
     const tubes = M.COPINGS.map((c) => { const dx = -Math.sin(c.a) * c.demi, dz = Math.cos(c.a) * c.demi; return barre([c.x - dx, c.y, c.z - dz], [c.x + dx, c.y, c.z + dz], 0.07) })
@@ -218,6 +224,9 @@ export function creerDecor(scene, renderer) {
     }
     for (const x of [-7.5, 7.5]) mats.push(barre([x, 0, -66], [x, 8, -66], 0.22), barre([x, 0, 66], [x, 8, 66], 0.22))
     ajouter(mergeGeometries(mats), rouille)
+    const lampes = []
+    for (const [x, z] of [[-93, -63], [0, -66], [93, -63], [-93, 63], [0, 66], [93, 63]]) { const a = Math.atan2(-x, -z); for (let i = -1; i <= 1; i++) { const l = new THREE.Vector3(i * 1.3, 14.75, 0.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), a); lampes.push(new THREE.BoxGeometry(0.9, 0.6, 0.06).rotateX(0.5).translate(i * 1.3, 14.93, 0.38).rotateY(a).translate(x, 0, z)); halo(x + l.x, l.y, z + l.z, 5, 0xffb060, 0.5) } }
+    const ml = new THREE.Mesh(mergeGeometries(lampes), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 6, 3) })); scene.add(ml)
     const t = toile(1024, 160, (c) => { c.fillStyle = '#c8481a'; c.fillRect(0, 0, 1024, 160); c.fillStyle = '#f3e7d3'; c.font = 'italic 900 118px Impact, "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DÉSERT SALTO', 512, 86) })
     for (const z of [-66, 66]) { const b = ajouter(new THREE.BoxGeometry(15.4, 2.4, 0.15), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 })); b.position.set(0, 7.4, z) }
   }
@@ -289,24 +298,6 @@ export function creerDecor(scene, renderer) {
     instances(mat, metal, d, place); instances(voile, new THREE.MeshStandardMaterial({ color: 0xe2501c, side: THREE.DoubleSide, roughness: 0.8 }), d, place)
   }
 
-  // ---- objets à ramasser
-  const lueur = toile(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64) })
-  const piece = toile(256, 256, (c) => { c.fillStyle = '#f2b21c'; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#8a5200'; c.lineWidth = 10; c.beginPath(); c.arc(128, 128, 104, 0, 7); c.stroke(); c.fillStyle = '#5a2f00'; c.font = '900 130px Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('×2', 128, 136) })
-  const or = new THREE.MeshStandardMaterial({ map: piece, metalness: 0.55, roughness: 0.3, emissive: 0xffa010, emissiveIntensity: 0.25, emissiveMap: piece }), tranche = new THREE.MeshStandardMaterial({ color: 0xe0a020, metalness: 0.9, roughness: 0.3 })
-  const bleu = new THREE.MeshStandardMaterial({ color: 0x1670e0, metalness: 0.5, roughness: 0.25, emissive: 0x0a4cff, emissiveIntensity: 0.6 })
-  const gBouteille = new THREE.LatheGeometry([[0, -0.62], [0.2, -0.6], [0.24, -0.5], [0.24, 0.25], [0.2, 0.4], [0.09, 0.5], [0.09, 0.58]].map(([x, y]) => new THREE.Vector2(x, y)), 28), gValve = mergeGeometries([new THREE.CylinderGeometry(0.075, 0.075, 0.16, 16).translate(0, 0.64, 0), new THREE.TorusGeometry(0.13, 0.025, 8, 24).rotateX(Math.PI / 2).translate(0, 0.74, 0)])
-  const gPiece = new THREE.CylinderGeometry(0.62, 0.62, 0.12, 48).rotateX(Math.PI / 2)
-  const objets = M.OBJETS.map((o) => {
-    const g = new THREE.Group(); g.position.set(o.x, o.y, o.z)
-    const corps = new THREE.Group()
-    if (o.type === 'x2') corps.add(new THREE.Mesh(gPiece, [tranche, or, or]))
-    else { const b = new THREE.Mesh(gBouteille, bleu), b2 = b.clone(), v = new THREE.Mesh(gValve, metal); b.position.x = v.position.x = -0.26; b2.position.x = 0.26; const v2 = v.clone(); v2.position.x = 0.26; corps.add(b, b2, v, v2); corps.rotation.z = 0.2 }
-    const c = o.type === 'x2' ? 0xffb020 : 0x3a90ff, halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: lueur, color: c, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.setScalar(3.4)
-    const colonne = new THREE.Sprite(new THREE.SpriteMaterial({ map: lueur, color: c, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); colonne.scale.set(1.3, 46, 1); colonne.position.y = 12
-    corps.traverse((x) => { x.castShadow = true }); g.add(corps, halo, colonne); scene.add(g); g.corps = corps
-    return g
-  })
-
   // ---- poussière, flammes de nitro, étincelles
   const NP = 700, pp = new Float32Array(NP * 3), pc = new Float32Array(NP * 4), ps = new Float32Array(NP), part = Array.from({ length: NP }, () => ({ vie: 0 })); let tete = 0
   const gp = new THREE.BufferGeometry()
@@ -316,7 +307,7 @@ export function creerDecor(scene, renderer) {
     vertexShader: 'attribute vec4 teinte; attribute float taille; varying vec4 c; uniform float h; void main(){ c = teinte; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = min(300.0, taille * h / max(0.5, -p.z)); }',
     fragmentShader: 'uniform sampler2D m; varying vec4 c; void main(){ gl_FragColor = vec4(c.rgb, c.a * texture2D(m, gl_PointCoord).a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'
   })); nuage.frustumCulled = false; scene.add(nuage)
-  const TEINTES = { poussiere: [0.72, 0.45, 0.24], beton: [0.6, 0.55, 0.48], feu: [3.0, 1.0, 0.18], bleu: [0.4, 1.3, 4.0], etincelle: [4.0, 2.4, 0.8] }
+  const TEINTES = { poussiere: [0.62, 0.36, 0.20], beton: [0.5, 0.42, 0.37], feu: [9.0, 3.2, 0.6], bleu: [1.6, 4.2, 11.0], etincelle: [12.0, 6.5, 1.8], rose: [10.0, 1.6, 5.0], vert: [2.0, 9.0, 2.2], jaune: [10.0, 8.0, 1.2], pulpe: [0.75, 0.05, 0.06] }
   const souffler = (x, y, z, vx, vy, vz, genre, taille, vie) => { const p = part[tete]; tete = (tete + 1) % NP; Object.assign(p, { x, y, z, vx, vy, vz, taille, vie, max: vie, genre, t: TEINTES[genre] }) }
   maj.push((dt, cam) => {
     ciel.position.copy(cam.position); ciel.material.uniforms.t.value += dt
@@ -332,15 +323,12 @@ export function creerDecor(scene, renderer) {
     for (const k of ['position', 'teinte', 'taille']) gp.attributes[k].needsUpdate = true
   })
 
-  let temps = 0
   return {
-    objets, souffler,
+    souffler, bruit, metal, rouille, beton, halo, ombreDe: lireOmbre,
     maj(dt, cam, centre) {
-      temps += dt
       // la zone d'ombre suit le joueur, calée sur sa grille pour ne pas scintiller
       const g = 96 / 2048 * 8, cx = Math.round(centre.x / g) * g, cy = Math.round(centre.y / g) * g, cz = Math.round(centre.z / g) * g
       lumiere.target.position.set(cx, cy, cz); lumiere.position.set(cx, cy, cz).addScaledVector(SOLEIL, 95)
-      objets.forEach((o, i) => { o.corps.rotation.y = temps * 1.8 + i; o.corps.position.y = Math.sin(temps * 2 + i) * 0.15 })
       for (const f of maj) f(dt, cam)
     }
   }

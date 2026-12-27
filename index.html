@@ -39,11 +39,24 @@
 
 <aside id="aide" hidden></aside>
 
+<section id="pause" hidden role="dialog" aria-modal="true" aria-labelledby="titrePause">
+  <div class="feuille">
+    <h2 id="titrePause">Commandes</h2>
+    <p>La partie continue pendant que tu lis.</p>
+    <table><thead><tr><th></th><th>Clavier-souris</th><th>Manette</th><th>Rapporte</th></tr></thead><tbody id="touches"></tbody></table>
+    <div class="actions"><button class="grand" id="reprendre" type="button">Reprendre</button><button type="button" id="muet">Couper le son</button><button type="button" id="quitter">Quitter la partie</button></div>
+  </div>
+</section>
+
 <div id="hud" hidden>
+  <div id="encre"></div><svg width="0" height="0" aria-hidden="true"><filter id="tache"><feTurbulence baseFrequency=".011" numOctaves="3" seed="4"/><feDisplacementMap in="SourceGraphic" scale="150" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div id="eclair"></div>
   <div id="chrono">0:00</div>
   <ol id="scores"></ol>
   <div id="annonce"></div>
   <div id="figure"><b></b><strong></strong><small></small></div>
+  <div id="pouvoir" role="status"><strong></strong><span></span></div>
+  <div id="cases"><div id="case"></div><div id="reserve"></div><b id="reste"></b></div>
+  <div id="viseur" hidden></div>
   <div id="conseil"></div>
   <canvas id="carte" width="190" height="190"></canvas>
   <div id="compteur">
@@ -52,7 +65,8 @@
     <div id="nitros"><i></i><i></i><i></i><span>nitro</span></div>
     <div id="equilibre"><i></i><span>équilibre</span></div>
   </div>
-  <div id="rappel">H : commandes</div>
+  <div id="furie"><span>Furie</span><i></i><em></em></div>
+  <div id="rappel">Échap : commandes</div>
 </div>
 <script src="vendor/peerjs.min.js"></script>
 <script type="module" src="js/main.js"></script>

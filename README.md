@@ -1,6 +1,6 @@
 # Désert Salto
 
-Motocross en ligne jusqu'à 6 joueurs, dans le navigateur : saltos, vrilles, grinds et coups de pied dans le désert. Le plus de points à la fin du temps gagne.
+Motocross en ligne jusqu'à 6 joueurs, dans le navigateur : saltos, vrilles, grinds, coups de pied, boîtes « ? » et douze pouvoirs dans le désert. Le plus de points à la fin du temps gagne.
 
 L'hôte crée un serveur, envoie le lien, puis lance la partie quand tout le monde est là. Sa page doit rester ouverte : c'est elle qui fait serveur.
 

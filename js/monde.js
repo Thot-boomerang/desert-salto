@@ -117,6 +117,12 @@ for (const M of MONTAGNES) {
   TREMPLINS.push({ x: x - ux * L, z: z - uz * L, dx: -ux, dz: -uz, demi: 7.5 })
   MEGAS.push({ x, z, dx: -ux, dz: -uz, L, T })
 }
+// Six coins industriels au bord de la piste qui fait le tour du parc.
+export const DECORS = ['hangar', 'conteneurs', 'citernes', 'wagon', 'conteneurs', 'hangar'].map((type, i) => {
+  const a = 0.3 + Math.PI / 6 + (i / 6) * Math.PI * 2, x = Math.cos(a) * 137, z = Math.sin(a) * 137, y = hGrille(x, z), tx = -Math.sin(a), tz = Math.cos(a)
+  poser(x - tx * 12, z - tz * 12, tx, tz, 24, 6, 6, () => y, 6)
+  return { type, x, z, y, a, i, cap: Math.atan2(-Math.cos(a), -Math.sin(a)) } // l'avant regarde le parc
+})
 {
   const r = alea(77)
   // Crêtes naturelles : longues rampes de sable qui finissent en falaise.
@@ -167,6 +173,13 @@ function hParc(x, z) {
   }
   return h + NIVEAU_PARC
 }
+// La route qui fait le tour du parc, où passent les voitures.
+export const R_ROUTE = 119
+for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const d = Math.abs(Math.hypot(i - DEMI, j - DEMI) - R_ROUTE); if (d < 6) PISTE[idx(i, j)] = Math.max(PISTE[idx(i, j)], 1 - lisse(3.4, 5, d)) }
+export const VOITURES = [0, 1.35, 3.3, 4.6].map((phase, i) => ({ phase, type: i }))
+export function placeVoiture(v, t, o) { // même position pour tout le monde : elle ne dépend que du chrono
+  const a = v.phase + (t * 13) / R_ROUTE; o.x = Math.cos(a) * R_ROUTE; o.z = Math.sin(a) * R_ROUTE; o.dx = -Math.sin(a); o.dz = Math.cos(a); o.y = hauteur(o.x, o.z); return o
+}
 export const dansParc = (x, z) => Math.abs(x) < PARC_X && Math.abs(z) < PARC_Z
 export const hauteur = (x, z) => (dansParc(x, z) ? hParc(x, z) : hGrille(x, z))
 export function normale(x, z, out, e = 0.35) {
@@ -191,6 +204,9 @@ for (let i = 0; i < 3; i++) {
 }
 
 // ---------------------------------------------------------------- décor (rochers, cactus, buissons)
+// Où l'on se cogne dans les décors, en ronds. Repère local : x le long de la route, z vers le parc.
+export const enPlace = (d, lx, lz) => [d.x + lx * Math.cos(d.cap) + lz * Math.sin(d.cap), d.z - lx * Math.sin(d.cap) + lz * Math.cos(d.cap)]
+export const BIDONS = [], LAMPADAIRES = []
 export const ROCHERS = [], CACTUS = [], BUISSONS = []
 const casier = new Map(), cle = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8)
 {
@@ -199,7 +215,7 @@ const casier = new Map(), cle = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(
     for (let essais = 0; liste.length < combien && essais < combien * 12; essais++) {
       const a = r() * Math.PI * 2, R = 135 + Math.sqrt(r()) * 300, x = Math.cos(a) * R, z = Math.sin(a) * R
       if (normale(x, z, n, 1).y < penteMin) continue
-      let libre = true
+      let libre = DECORS.every((d) => Math.hypot(x - d.x, z - d.z) > 24)
       for (let k = 0; k < 9 && libre; k++) libre = piste(x + (k % 3 - 1) * 5, z + (Math.floor(k / 3) - 1) * 5) < 0.05
       // Les couloirs d'atterrissage restent dégagés.
       for (const t of TREMPLINS) { const px = x - t.x, pz = z - t.z, s = px * t.dx + pz * t.dz; if (s > -5 && s < 75 && Math.abs(-px * t.dz + pz * t.dx) < t.demi + 4) libre = false }
@@ -209,7 +225,20 @@ const casier = new Map(), cle = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(
   semer(ROCHERS, 170, 0.7, (r) => { const t = 0.6 + r() ** 3 * 4.2; return { t, rayon: t * 0.9, haut: t * 0.9, forme: Math.floor(r() * 4) } })
   semer(CACTUS, 230, 0.88, (r) => { const t = 0.7 + r() * 0.7; return { t, rayon: 0.35 * t, haut: 4 * t, forme: Math.floor(r() * 3) } })
   semer(BUISSONS, 700, 0.8, (r) => ({ t: 0.5 + r() * 0.8 }))
-  for (const o of [...ROCHERS, ...CACTUS]) { const c = cle(o.x, o.z); casier.has(c) ? casier.get(c).push(o) : casier.set(c, [o]) }
+  for (const o of [...ROCHERS, ...CACTUS, ...obstaclesDecors()]) { const c = cle(o.x, o.z); casier.has(c) ? casier.get(c).push(o) : casier.set(c, [o]) }
+}
+function obstaclesDecors() {
+  const l = []
+  for (const d of DECORS) {
+    const rond = (lx, lz, rayon, haut) => { const [x, z] = enPlace(d, lx, lz); l.push({ x, z, y: d.y - 1, rayon, haut: haut + 1 }) }
+    if (d.type === 'hangar') for (let x = -6.5; x <= 6.5; x += 3.25) for (const z of [-2.6, 1]) rond(x, z, 2.5, 6)
+    if (d.type === 'conteneurs') { for (const x of [-9, -7, -5]) rond(x, 0, 1.35, 5); for (const x of [3, 5, 7]) rond(x, -1, 1.35, 2.6) }
+    if (d.type === 'citernes') { rond(-5, -1, 3.3, 8); rond(4, -2, 2.7, 6); rond(10, -2, 1.3, 30) }
+    if (d.type === 'wagon') for (let x = -9; x <= 9; x += 2.2) rond(x, -1, 1.5, 3.6)
+    for (const [lx, lz] of [[-11.5, 3], [-10.7, 3.6], [0.4, 3.4], [11, 2.2]]) { const [x, z] = enPlace(d, lx, lz); BIDONS.push({ x, z, y: hauteur(x, z), rot: lx }); l.push({ x, z, y: hauteur(x, z), rayon: 0.35, haut: 1 }) }
+    for (const lx of [-13, 13]) { const [x, z] = enPlace(d, lx, 5); LAMPADAIRES.push({ x, z, y: hauteur(x, z), cap: d.cap }); l.push({ x, z, y: hauteur(x, z), rayon: 0.2, haut: 6 }) }
+  }
+  return l
 }
 export function obstacleProche(x, y, z, marge) {
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
@@ -217,6 +246,21 @@ export function obstacleProche(x, y, z, marge) {
       if (y < o.y + o.haut && Math.hypot(x - o.x, z - o.z) < o.rayon + marge) return o
   return null
 }
+
+// ---------------------------------------------------------------- places libres, tirées au hasard mais identiques chez tous
+const pente = (x, z) => Math.hypot(hauteur(x + 1, z) - hauteur(x - 1, z), hauteur(x, z + 1) - hauteur(x, z - 1)) / 2
+function tirer(r, combien, ecart, penteMax, autres = []) {
+  const l = []
+  for (let e = 0; e < combien * 40 && l.length < combien; e++) {
+    let x = (r() * 2 - 1) * 86, z = (r() * 2 - 1) * 56
+    if (e % 5 > 1) { const a = r() * 6.2832, R = 98 + r() ** 1.4 * 235; x = Math.cos(a) * R; z = Math.sin(a) * R }
+    if (pente(x, z) > penteMax || obstacleProche(x, hauteur(x, z) + 1, z, 1.6) || DECORS.some((d) => Math.hypot(x - d.x, z - d.z) < 15)) continue
+    if (l.some((p) => Math.hypot(x - p.x, z - p.z) < ecart) || autres.some((p) => Math.hypot(x - p.x, z - p.z) < 5)) continue
+    l.push({ x, z, y: hauteur(x, z) + 1.1 })
+  }
+  return l
+}
+const PLACES = tirer(alea(91), 640, 5.5, 0.5)
 
 // ---------------------------------------------------------------- objets à ramasser
 export const OBJETS = []
@@ -228,6 +272,36 @@ export const OBJETS = []
     const c = Math.cos(M.a), s = Math.sin(M.a), en = (r, k) => [c * r - s * k, s * r + c * k]
     mettre(...en(285, 0), 'x2'); mettre(...en(277, -14), 'nitro'); mettre(...en(150, 24), i % 2 ? 'x2' : 'nitro')
     const b = M.a + Math.PI / 6; mettre(Math.cos(b) * 240, Math.sin(b) * 240, i % 2 ? 'nitro' : 'x2')
+    mettre(Math.cos(b) * 108, Math.sin(b) * 108, i % 2 ? 'roquette' : 'mitrailleuse'); mettre(...en(200, -20), i % 2 ? 'mitrailleuse' : 'roquette')
+  })
+  // boîtes « ? » en rangées, comme sur une piste de karting, puis un peu partout
+  const rang = (x, z, a) => { for (const k of [-1, 0, 1]) mettre(x + Math.cos(a) * k * 3, z + Math.sin(a) * k * 3, 'mystere') }
+  for (const [x, z, a] of [[-40, 0, 1.57], [20, 0, 1.57], [78, 0, 1.57], [-20, -30, 0], [40, 50, 0], [-40, 48, 0]]) rang(x, z, a)
+  for (const M of MONTAGNES) for (const [R, k] of [[128, 0], [215, 30]]) rang(Math.cos(M.a) * R - Math.sin(M.a) * k, Math.sin(M.a) * R + Math.cos(M.a) * k, M.a + 1.57)
+  for (let i = 0; i < 24; i++) OBJETS.push({ ...PLACES[i], type: 'mystere' })
+  mettre(-75, -45, 'mitrailleuse'); mettre(75, 45, 'mitrailleuse'); mettre(0, -50, 'roquette'); mettre(0, 50, 'roquette')
+}
+// Ramassé, un objet revient ailleurs. Chacun a ses places à lui : deux objets ne tombent jamais au même endroit.
+const TOURS = Math.floor((PLACES.length - 24) / OBJETS.length)
+export const placeObjet = (n, tour) => (tour ? PLACES[24 + n + OBJETS.length * ((n * 5 + tour) % TOURS)] : OBJETS[n])
+
+// ---------------------------------------------------------------- tout ce qui se casse (genre, taille, position)
+export const CAISSES = []
+{
+  const rang = (x, z, a, nb, t = 1.25) => { for (let i = 0; i < nb; i++) { const d = (i - (nb - 1) / 2) * t * 1.12, X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d; CAISSES.push({ genre: 'caisse', x: X, z: Z, y: hauteur(X, Z), t, rot: -a + (i % 2 ? 0.12 : -0.08) }) } }
+  for (const [x, z, a] of [[-46, -16, 1.57], [27, 1, 1.57], [-46, 10, 1.57], [58, -36, 0.3], [-12, 37, 0], [58, 4, 1.57]]) rang(x, z, a, 3)
+  for (const M of MONTAGNES) {
+    const c = Math.cos(M.a), s = Math.sin(M.a), en = (r, k) => [c * r - s * k, s * r + c * k]
+    rang(...en(275, 12), M.a + 1.57, 3); rang(...en(200, 24), M.a + 1.57, 2, 1.1)
+  }
+}
+{
+  const r = alea(47), poser1 = (genre, x, z, rot = r() * 6.28) => { if (!obstacleProche(x, hauteur(x, z) + 0.5, z, 0.7) && pente(x, z) < 0.45) CAISSES.push({ genre, x, z, y: hauteur(x, z), t: 1, rot }) }
+  for (let i = 0; i < 60; i++) { const a = i / 60 * 6.2832, R = R_ROUTE + (i % 2 ? 5.2 : -5.2); poser1('cone', Math.cos(a) * R, Math.sin(a) * R) } // des plots de chaque côté de la route
+  const GENRES = ['pneus', 'bidon', 'pasteque', 'barriere', 'jarre', 'cone', 'pasteque', 'pneus', 'jarre']
+  tirer(r, 58, 11, 0.16, [...CAISSES, { x: -50, z: -8 }, { x: -50, z: 0 }, { x: -50, z: 8 }]).forEach((p, i) => {
+    const g = GENRES[i % 9], a = r() * 6.28, e = g === 'barriere' ? 2.3 : 1.25, nb = g === 'bidon' ? 3 : 4 + Math.floor(r() * 3)
+    for (let k = 0; k < nb; k++) { const l = g === 'barriere' ? (k - nb / 2) * e : (k % 3 - 1) * e, m = g === 'barriere' ? 0 : Math.floor(k / 3) * e; poser1(g, p.x + Math.cos(a) * l - Math.sin(a) * m, p.z + Math.sin(a) * l + Math.cos(a) * m, g === 'barriere' ? -a : undefined) }
   })
 }
 export const DEPARTS = [...Array(6)].map((_, i) => ({ x: -58, z: -12.5 + i * 5, cap: Math.PI / 2 }))
