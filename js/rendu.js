@@ -117,7 +117,7 @@ export function creerDecor(scene, renderer) {
   lumiere.mobile = lumiere.target.mobile = true; scene.add(lumiere, lumiere.target)
 
   // ---- ombre des montagnes, précalculée tous les 4 m
-  const O = 257, ombre = new Float32Array(O * O)
+  const O = M.DEMI / 2 + 1, ombre = new Float32Array(O * O)
   const lx = SOLEIL.x / Math.hypot(SOLEIL.x, SOLEIL.z), lz = SOLEIL.z / Math.hypot(SOLEIL.x, SOLEIL.z), tan = SOLEIL.y / Math.hypot(SOLEIL.x, SOLEIL.z)
   for (let j = 0; j < O; j++) for (let i = 0; i < O; i++) {
     const x = i * 4 - M.DEMI, z = j * 4 - M.DEMI, h = M.hauteur(x, z) + 1; let o = 1
@@ -129,7 +129,7 @@ export function creerDecor(scene, renderer) {
     return M.melange(M.melange(ombre[k], ombre[k + 1], gx - i), M.melange(ombre[k + O], ombre[k + O + 1], gx - i), gz - j)
   }
 
-  // ---- relief : 256 morceaux, plus ou moins détaillés selon la distance
+  // ---- relief : des morceaux, plus ou moins détaillés selon la distance
   const matSol = matiereMonde(bruit, {}, {
     extra: true,
     couleur: `
@@ -185,7 +185,7 @@ export function creerDecor(scene, renderer) {
     const m = new THREE.Mesh(g, matSol); m.receiveShadow = true; m.niveau = 3; m.matrixAutoUpdate = false
     scene.add(m); morceaux.push(m)
   }
-  const horizon = new THREE.Mesh(new THREE.RingGeometry(508, 2600, 64, 6).rotateX(-Math.PI / 2).translate(0, 74, 0), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.5, 0.25, 0.11), roughness: 1 }))
+  const horizon = new THREE.Mesh(new THREE.RingGeometry(M.DEMI - 4, 2600, 64, 6).rotateX(-Math.PI / 2).translate(0, 74, 0), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.5, 0.25, 0.11), roughness: 1 }))
   scene.add(horizon)
   maj.push((dt, cam) => {
     for (const m of morceaux) {

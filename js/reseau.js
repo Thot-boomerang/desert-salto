@@ -1,6 +1,8 @@
 // Le multijoueur : le navigateur de l'hôte fait serveur, les autres s'y connectent directement (WebRTC, mise en relation par PeerJS).
 import { MOTOS, TETES } from './avatar.js'
-export const MAX_JOUEURS = 6
+export const MAX_JOUEURS = 6, TOTAL = 10 // les bots complètent jusqu'à 10 sur la map
+const BOTS = [['Biscotte', 4], ['Turbo', 1], ['Mochi', 2], ['Kevin', 3], ['Patate', 5], ['Rocky', 6], ['Nugget', 7], ['Pixel', 8], ['Gaston', 9]].map(([nom, tete], i) => ({ id: `bot-${i + 2}`, nom: `Bot ${nom}`, moto: (i * 3 + 1) % 10, tete, numero: i + 2, score: 0 }))
+export const estBot = (id) => id.startsWith('bot-')
 const PREFIXE = 'desert-salto-', SILENCE = 15000
 
 const nb = (v, max = 1e7) => (Number.isFinite(v) ? Math.max(-max, Math.min(max, v)) : 0)
@@ -8,8 +10,8 @@ const vec = (a, n) => Array.from({ length: n }, (_, i) => nb(Array.isArray(a) ? 
 const ent = (v, max) => Math.max(0, Math.min(max, Math.trunc(nb(v))))
 const txt = (v, l) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, '').trim().slice(0, l)
 export const profilPropre = (p) => ({ nom: txt(p?.nom, 16) || 'Pilote', moto: ent(p?.moto, MOTOS.length - 1), tete: ent(p?.tete, TETES.length - 1) })
-const joueurPropre = (j) => ({ ...profilPropre(j), id: txt(j?.id, 60), numero: Math.max(1, ent(j?.numero, MAX_JOUEURS)), score: ent(j?.score, 1e7) })
-const liste = (l) => (Array.isArray(l) ? l.slice(0, MAX_JOUEURS).map(joueurPropre) : [])
+const joueurPropre = (j) => ({ ...profilPropre(j), id: txt(j?.id, 60), numero: Math.max(1, ent(j?.numero, TOTAL)), score: ent(j?.score, 1e7) })
+const liste = (l) => (Array.isArray(l) ? l.slice(0, TOTAL).map(joueurPropre) : [])
 // Tout ce qui arrive d'un autre navigateur est remis en forme ici, jamais cru sur parole.
 const LIRE = {
   bonjour: (m) => profilPropre(m.profil),
@@ -36,7 +38,7 @@ export class Reseau {
     this.code = Array.from(crypto.getRandomValues(new Uint8Array(6)), (v) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[v % 31]).join('')
     return new Promise((ok, non) => {
       const p = this.peer = new Peer(PREFIXE + this.code, OPTIONS)
-      p.on('open', (id) => { if (this.id) return; this.id = id; this.joueurs = [{ ...profil, id, numero: 1, score: 0 }]; ok(this.code) })
+      p.on('open', (id) => { if (this.id) return; this.id = id; this.joueurs = [{ ...profil, id, numero: 1, score: 0 }]; this.completer(); ok(this.code) })
       p.on('error', (e) => { if (!this.id) non(new Error('Impossible d’ouvrir le serveur. Vérifie ta connexion et réessaie.')); else console.warn(e) })
       p.on('disconnected', () => setTimeout(() => { if (!p.destroyed) p.reconnect() }, 1500)) // sinon plus personne ne pourrait entrer
       p.on('connection', (c) => {
@@ -45,9 +47,9 @@ export class Reseau {
           c.vu = performance.now()
           if (m.k === 'bonjour') {
             if (this.liens.has(c.peer)) return
-            const pris = this.joueurs.map((j) => j.numero), numero = [1, 2, 3, 4, 5, 6].find((n) => !pris.includes(n))
+            const pris = this.joueurs.filter((j) => !estBot(j.id)).map((j) => j.numero), numero = [1, 2, 3, 4, 5, 6].find((n) => !pris.includes(n))
             if (!numero) { c.send({ k: 'plein' }); return setTimeout(() => c.close(), 800) }
-            this.liens.set(c.peer, c); this.joueurs.push({ nom: m.nom, moto: m.moto, tete: m.tete, id: c.peer, numero, score: 0 })
+            this.liens.set(c.peer, c); this.joueurs.push({ nom: m.nom, moto: m.moto, tete: m.tete, id: c.peer, numero, score: 0 }); this.completer()
             c.send({ k: 'bienvenue', id: c.peer, joueurs: this.joueurs, ...etat() }); this.annoncer()
           } else if (this.liens.has(c.peer) && DU_JOUEUR.has(m.k)) {
             m.i_ = c.peer
@@ -63,7 +65,9 @@ export class Reseau {
       setInterval(() => { for (const c of this.liens.values()) if (performance.now() - c.vu > SILENCE) c.close() }, 3000)
     })
   }
-  annoncer() { const m = { k: 'joueurs', joueurs: this.joueurs }; this.envoyer(m); this.recevoir(m) }
+  // Un bot par numéro libre : quelqu'un arrive, son bot s'en va ; quelqu'un part, le bot revient.
+  completer() { const h = this.joueurs.filter((j) => !estBot(j.id)); this.joueurs = [...h, ...BOTS.filter((b) => !h.some((j) => j.numero === b.numero)).map((b) => this.joueurs.find((j) => j.id === b.id) ?? { ...b })] }
+  annoncer() { this.completer(); const m = { k: 'joueurs', joueurs: this.joueurs }; this.envoyer(m); this.recevoir(m) }
 
   rejoindre(code, profil) {
     return new Promise((ok, non) => {
@@ -88,6 +92,7 @@ export class Reseau {
     })
   }
   envoyer(m) {
+    this.surEnvoi?.(m)
     for (const c of this.liens.values()) {
       // Liaison saturée : on saute une position plutôt que d'accumuler du retard.
       if (c.open && !(m.k === 's' && c.dataChannel?.bufferedAmount > 60000)) c.send(m)

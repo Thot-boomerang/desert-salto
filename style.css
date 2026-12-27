@@ -35,7 +35,7 @@ h2 { font-size: 1.15rem; font-weight: 600 }
 #pilotes li, #podium li { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-top: 1px solid rgba(247, 234, 214, .14); overflow-wrap: anywhere }
 #pilotes li::before, #podium li::before, #scores li::before { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--c); flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .3) }
 #pilotes small { color: var(--sable); margin-left: auto }
-#podium li { font-size: 1.1rem } #podium li:first-child { font-size: 1.6rem; color: #ffd27a; border: 0 } #podium b { margin-left: auto; font-variant-numeric: tabular-nums }
+#podium li { font-size: 1rem; padding: .16rem 0 } #podium li:first-child { font-size: 1.4rem; color: #ffd27a; border: 0 } #podium b { margin-left: auto; font-variant-numeric: tabular-nums }
 .segments { display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(0, 0, 0, .35); border-radius: 6px; overflow: hidden }
 .segments label { text-align: center; padding: .55rem; cursor: pointer } .segments input { position: absolute; opacity: 0 } .segments label:has(:checked) { background: var(--os); color: var(--nuit) } .segments label:has(:focus-visible) { outline: 3px solid #fff; outline-offset: -3px }
 #attente { color: var(--sable) }
@@ -81,24 +81,19 @@ h2 { font-size: 1.15rem; font-weight: 600 }
 @media (prefers-reduced-motion: reduce) { #furie.pleine i { animation: none } }
 #pause { display: flex } #pause[hidden] { display: none } .feuille { margin: auto; font-size: 1rem; padding: 1rem 1.8rem }
 .feuille td, .feuille th { padding-block: .16rem } .feuille td:nth-child(2) { white-space: nowrap } .feuille h2 { font-size: 1.7rem } .feuille p { margin: .1rem 0 .3rem } .actions { margin-top: .7rem }
-/* Le pouvoir ramassé : il se plaque au milieu de l'écran, puis descend pour ne rien cacher. */
-#pouvoir { position: absolute; left: 50%; top: 46%; text-align: center; opacity: 0; white-space: nowrap; transform-origin: center }
-#pouvoir strong { display: block; font: 400 5rem/1 Impact, var(--police); text-transform: uppercase; color: var(--c); -webkit-text-stroke: 2px rgba(26, 16, 11, .75); text-shadow: 0 0 26px var(--c), 0 5px 0 rgba(26, 16, 11, .6) }
-#pouvoir span { display: inline-block; margin-top: .4rem; padding: .25rem .9rem; border-radius: 5px; background: rgba(26, 16, 11, .82); font-size: 1.5rem; font-weight: 600 }
+/* Le pouvoir ramassé : en petit, en haut à droite, à côté de sa case. */
+#pouvoir { position: absolute; right: calc(1.4rem + 104px + 1rem); top: 3.4rem; text-align: right; opacity: 0; transform-origin: right center }
+#pouvoir strong { display: block; font: 400 2rem/1 Impact, var(--police); text-transform: uppercase; color: var(--c); text-shadow: 0 0 14px var(--c), 0 2px 0 rgba(26, 16, 11, .8) }
+#pouvoir span { display: inline-block; max-width: 17rem; margin-top: .35rem; padding: .2rem .6rem; border-radius: 5px; background: rgba(26, 16, 11, .82); font-size: 1rem; font-weight: 600 }
 #pouvoir.vu { animation: plaquer 5s both }
-@keyframes plaquer {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(4) rotate(-9deg); animation-timing-function: cubic-bezier(.6, 0, 1, .6) }
-  4% { opacity: 1; transform: translate(-50%, -50%) scale(.92) rotate(-4deg) } 6% { transform: translate(-50%, -50%) scale(1.06) rotate(-4deg) } 8%, 20% { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg); animation-timing-function: ease-in-out }
-  27%, 95% { opacity: 1; transform: translate(-50%, calc(26vh - 50%)) scale(.55) } 100% { opacity: 0; transform: translate(-50%, calc(28vh - 50%)) scale(.55) }
-}
+@keyframes plaquer { 0% { opacity: 0; transform: scale(1.8) } 4% { opacity: 1; transform: scale(.95) } 6%, 95% { opacity: 1; transform: none } 100% { opacity: 0; transform: none } }
 #viseur { position: absolute; left: 50%; top: 30%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 2px solid var(--os); border-radius: 50%; opacity: .85 }
 #viseur::after { content: ''; position: absolute; inset: 13px; border-radius: 50%; background: currentColor } #viseur.cible { border-color: #ff4030; color: #ff4030; transform: scale(1.35) }
-@media (prefers-reduced-motion: reduce) { #pouvoir.vu { animation: apparaitre 5s both } } @keyframes apparaitre { 0%, 95% { opacity: 1; transform: translate(-50%, calc(26vh - 50%)) scale(.55) } 100% { opacity: 0; transform: translate(-50%, calc(26vh - 50%)) scale(.55) } }
+@media (prefers-reduced-motion: reduce) { #pouvoir.vu { animation-timing-function: step-end } }
 #cases { position: absolute; top: 3.2rem; right: 1.4rem; width: 104px; height: 104px }
 #case { width: 104px; height: 104px; padding: 12px; box-sizing: border-box; background: rgba(26, 16, 11, .72); border: 4px solid var(--c, #fff); border-radius: 16px; box-shadow: 0 0 22px -4px var(--c, #fff) } #case:empty { opacity: .45; box-shadow: none }
 #case.defile { animation: arc .5s linear infinite } @keyframes arc { 0% { border-color: #ff5aa8 } 25% { border-color: #ffe04a } 50% { border-color: #4ae27c } 75% { border-color: #49b8ff } 100% { border-color: #ff5aa8 } }
-#case svg, #reserve svg { width: 100%; height: 100%; display: block }
-#reserve { position: absolute; right: 88px; bottom: -14px; width: 50px; height: 50px; padding: 6px; box-sizing: border-box; background: rgba(26, 16, 11, .85); border: 2px solid var(--os); border-radius: 10px } #reserve:empty { display: none }
+#case svg { width: 100%; height: 100%; display: block }
 #reste { position: absolute; right: -4px; bottom: -14px; padding: .05rem .5rem; border-radius: 8px; background: var(--os); color: #2a160b; font: 400 1.7rem/1.2 Impact, var(--police); text-shadow: none } #reste:empty { display: none }
 #touchePouvoir { position: absolute; right: 0; top: calc(100% + 22px); padding: .2rem .7rem; border-radius: 6px; background: var(--os); color: #2a160b; font-weight: 700; font-size: 1.05rem; white-space: nowrap; text-shadow: none } #touchePouvoir:empty { display: none }
 #eclair, #encre { position: absolute; inset: 0; opacity: 0; pointer-events: none } #eclair { background: #fffbe0 } #eclair.vu { animation: eclair .7s } @keyframes eclair { 0%, 30% { opacity: .75 } 15% { opacity: .1 } 100% { opacity: 0 } }

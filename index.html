@@ -28,7 +28,7 @@
     <ol id="podium" hidden></ol>
     <div id="invitation"><span>Envoie ce lien à tes potes</span><div class="lien"><input id="lien" readonly aria-label="Lien du serveur"><button type="button" id="copier">Copier</button></div></div>
     <h2>Pilotes <output id="combien"></output></h2>
-    <ul id="pilotes"></ul>
+    <ul id="pilotes"></ul><p id="nbBots"></p>
     <div id="hote">
       <fieldset><legend>Durée</legend><div id="durees" class="segments"><label><input type="radio" name="duree" value="180">3 min</label><label><input type="radio" name="duree" value="300" checked>5 min</label><label><input type="radio" name="duree" value="600">10 min</label></div></fieldset>
       <button class="grand" id="lancer" type="button">Lancer la partie</button>
@@ -56,7 +56,7 @@
   <div id="annonce"></div>
   <div id="figure"><b></b><strong></strong><small></small></div>
   <div id="pouvoir" role="status"><strong></strong><span></span></div>
-  <div id="cases"><div id="case"></div><div id="reserve"></div><b id="reste"></b><span id="touchePouvoir"></span></div>
+  <div id="cases"><div id="case"></div><b id="reste"></b><span id="touchePouvoir"></span></div>
   <div id="viseur" hidden></div>
   <div id="verrou" hidden><i></i><span></span></div>
   <div id="alerte" hidden><i>▲</i><span></span></div>

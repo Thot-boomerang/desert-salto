@@ -1,5 +1,5 @@
 // La map : relief, skatepark, objets. Aucun rendu ici, tout le monde calcule la même map à partir de la même graine.
-export const DEMI = 512, N = DEMI * 2 + 1
+export const DEMI = 448, N = DEMI * 2 + 1
 export const PARC_X = 95, PARC_Z = 65
 export const NIVEAU_PARC = 0.05
 
@@ -54,7 +54,7 @@ function brut(x, z) {
     const d = Math.hypot(x - M.x, z - M.z) / M.R + deform * 0.3
     if (d < 1) { const t = 1 - d; m += M.H * t * t * (3 - 2 * t) * (0.88 + 0.35 * (1 - Math.abs(bruit(x / 26, z / 26)) * 2)) }
   }
-  const bord = lisse(415, 495, r + deform * 40)
+  const bord = lisse(352, 432, r + deform * 40)
   m += bord * (85 + bruit(x / 40, z / 40) * 40)
   // Strates : des marches douces dans la roche.
   if (m > 1) { const p = 9, q = m / p, e = Math.floor(q); m = melange(m, (e + lisse(0.25, 0.75, q - e)) * p, 0.4) }
@@ -94,7 +94,7 @@ function poser(x, z, dx, dz, L, demi, fondu, prof, fonduFin = 3) {
 function tremplin(x, z, a, L, haut, demi, fondu = 5) {
   const dx = Math.cos(a), dz = Math.sin(a), g0 = hGrille(x, z), g1 = hGrille(x + dx * L, z + dz * L)
   poser(x, z, dx, dz, L, demi, fondu, (s) => melange(g0, g1, s / L) + haut * Math.pow(s / L, 1.8))
-  TREMPLINS.push({ x: x + dx * L, z: z + dz * L, dx, dz, demi })
+  TREMPLINS.push({ x: x + dx * L, z: z + dz * L, dx, dz, demi, L })
 }
 
 for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[idx(i, j)] = brut(i - DEMI, j - DEMI)
@@ -213,7 +213,7 @@ const casier = new Map(), cle = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(
   const r = alea(5), n = { set(x, y, z) { this.x = x; this.y = y; this.z = z; return this }, normalize() { this.y /= Math.hypot(this.x, this.y, this.z); return this } }
   const semer = (liste, combien, penteMin, faire) => {
     for (let essais = 0; liste.length < combien && essais < combien * 12; essais++) {
-      const a = r() * Math.PI * 2, R = 135 + Math.sqrt(r()) * 300, x = Math.cos(a) * R, z = Math.sin(a) * R
+      const a = r() * Math.PI * 2, R = 135 + Math.sqrt(r()) * 245, x = Math.cos(a) * R, z = Math.sin(a) * R
       if (normale(x, z, n, 1).y < penteMin) continue
       let libre = DECORS.every((d) => Math.hypot(x - d.x, z - d.z) > 24)
       for (let k = 0; k < 9 && libre; k++) libre = piste(x + (k % 3 - 1) * 5, z + (Math.floor(k / 3) - 1) * 5) < 0.05
@@ -258,7 +258,7 @@ function tirer(r, combien, ecart, penteMax, autres = []) {
   const l = []
   for (let e = 0; e < combien * 40 && l.length < combien; e++) {
     let x = (r() * 2 - 1) * 86, z = (r() * 2 - 1) * 56
-    if (e % 5 > 1) { const a = r() * 6.2832, R = 98 + r() ** 1.4 * 235; x = Math.cos(a) * R; z = Math.sin(a) * R }
+    if (e % 5 > 1) { const a = r() * 6.2832, R = 98 + r() ** 1.4 * 215; x = Math.cos(a) * R; z = Math.sin(a) * R }
     if (pente(x, z) > penteMax || obstacleProche(x, hauteur(x, z) + 1, z, 1.6) || DECORS.some((d) => Math.hypot(x - d.x, z - d.z) < 15)) continue
     if (l.some((p) => Math.hypot(x - p.x, z - p.z) < ecart) || autres.some((p) => Math.hypot(x - p.x, z - p.z) < 5)) continue
     l.push({ x, z, y: hauteur(x, z) + 1.1 })
@@ -309,4 +309,4 @@ export const CAISSES = []
     for (let k = 0; k < nb; k++) { const l = g === 'barriere' ? (k - nb / 2) * e : (k % 3 - 1) * e, m = g === 'barriere' ? 0 : Math.floor(k / 3) * e; poser1(g, p.x + Math.cos(a) * l - Math.sin(a) * m, p.z + Math.sin(a) * l + Math.cos(a) * m, g === 'barriere' ? -a : undefined) }
   })
 }
-export const DEPARTS = [...Array(6)].map((_, i) => ({ x: -58, z: -12.5 + i * 5, cap: Math.PI / 2 }))
+export const DEPARTS = [...Array(10)].map((_, i) => ({ x: i < 6 ? -58 : -65, z: i < 6 ? -12.5 + i * 5 : -7.5 + (i - 6) * 5, cap: Math.PI / 2 }))

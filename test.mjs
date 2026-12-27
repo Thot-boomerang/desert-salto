@@ -133,3 +133,12 @@ for (let t = 0; t < 9; t++) { // les objets réapparaissent ailleurs, jamais deu
   p = neuf(); assert.ok(p.bondir()); avancer(p, 0.5, {}); assert.equal(p.mode, 'air'); avancer(p, 4, {}, () => p.mode !== 'air'); assert.equal(p.mode, 'roule')
 }
 console.log('pouvoirs : bon')
+{ // les bots : ils roulent, sautent, marquent, réagissent aux coups, et ne restent pas coincés
+  const { Bot } = await import('./js/bots.js'), { OBJETS, DEPARTS } = await import('./js/monde.js'), dits = []
+  const bots = [2, 3, 4].map((n) => { const b = new Bot(`bot-${n}`, n, { joints: () => ARTICULATIONS.map((_, i) => (b?.p.c ?? new THREE.Vector3()).clone().add(new THREE.Vector3(0, i * 0.08, 0))), dire: (m) => dits.push(m.k), libre: () => true, objets: () => OBJETS, ramasser: () => {}, pieges: new Map(), depieger: () => {} }); return b })
+  const loin = bots.map(() => 0); let volent = 0
+  for (let i = 0; i < 90 * 30; i++) bots.forEach((b, k) => { b.avancer(1 / 30, 1 / 120, 4, []); const d = DEPARTS[b.numero - 1]; loin[k] = Math.max(loin[k], Math.hypot(b.p.c.x - d.x, b.p.c.z - d.z)); volent += b.p.mode === 'air'; assert.ok(Number.isFinite(b.p.c.x + b.p.score)) })
+  assert.ok(loin.every((l) => l > 60), 'un bot ne bouge pas'); assert.ok(volent > 300); assert.ok(bots.some((b) => b.p.score > 500))
+  const b = bots[0]; b.demarrer(); b.p.immunite = 0; b.entendre({ k: 'coup', a: 'bot-2', g: 3, d: [1, 0] }, 'x'); assert.equal(b.p.mode, 'chute'); b.entendre({ k: 'tombe', par: 'bot-2' }, 'x'); assert.equal(b.p.score, 250)
+  console.log('bots : bon')
+}

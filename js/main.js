@@ -8,7 +8,8 @@ import { creerArmes, arret, POUVOIRS } from './armes.js'
 import { icone } from './icones.js'
 import { creerEffets } from './effets.js'
 import { creerPost } from './post.js'
-import { Reseau, profilPropre } from './reseau.js'
+import { Bot } from './bots.js'
+import { Reseau, profilPropre, estBot } from './reseau.js'
 import { brancher, activer, lire, souris, manette, surPause } from './commandes.js'
 import { demarrerSon, Moteur, jouer, couper } from './son.js'
 
@@ -71,8 +72,8 @@ function poussiere(c, n, force) {
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, f = Math.random() * force; decor.souffler(c.x, y, c.z, Math.cos(a) * f, Math.random() * force * 0.5, Math.sin(a) * f, g, 0.5 + Math.random() * 0.5, 0.7 + Math.random() * 0.8) }
 }
 
-// ---- pouvoirs : un en main, un en réserve ; les boîtes « ? » en tirent un au hasard
-const arme = { type: '', balles: 0, attente: 0, relacher: false, reserve: '' }
+// ---- pouvoirs : un seul à la fois ; les boîtes « ? » en tirent un au hasard
+const arme = { type: '', balles: 0, attente: 0, relacher: false }
 let tirage = null // la case qui défile : { t, pas, final }
 function banniere(type) {
   const p = POUVOIRS[type], pad = manette.utilisee, e = $('pouvoir')
@@ -80,8 +81,7 @@ function banniere(type) {
   e.style.setProperty('--c', p.couleur); e.children[0].textContent = p.nom; e.children[1].textContent = effet[0].toUpperCase() + effet.slice(1); rejouer(e); secousse = Math.max(secousse, 0.15)
 }
 function donner(type) {
-  if (arme.balles && arme.type !== type) arme.reserve = type
-  else Object.assign(arme, { type, balles: POUVOIRS[type].balles, attente: 0.25, relacher: true })
+  Object.assign(arme, { type, balles: POUVOIRS[type].balles, attente: 0.25, relacher: true })
   banniere(type)
 }
 function tirer1() { // plus on est loin derrière, plus c'est fort
@@ -96,11 +96,12 @@ function defiler(dt) {
   if (tirage.t <= 0) { const f = tirage.final; tirage = null; jouer('gagne'); return donner(f) }
   if (tirage.pas <= 0) { tirage.pas = 0.05 + 0.14 * (1 - tirage.t / 1.7) ** 2; tirage.i = (tirage.i + 1) % DEFILE.length; $('case').innerHTML = icone(DEFILE[tirage.i]); jouer('defile') }
 }
+const vus = new Set()
 function prendrePouvoir(type) { // renvoie faux si on n'a pas la place : l'objet reste là pour les autres
-  if (type === 'nitro') { if (moi.nitro >= 3) return false; moi.nitro++; banniere(type) }
-  else if (type === 'x2') { if (moi.double) return false; moi.double = true; banniere(type) }
-  else if (type === 'mystere') { if (tirage || (arme.balles && arme.reserve)) return false; tirage = { t: 1.7, pas: 0, i: Math.floor(Math.random() * DEFILE.length), final: tirer1() } }
-  else { if (arme.balles && arme.type !== type && (arme.reserve || tirage)) return false; if (arme.type === type && arme.balles >= POUVOIRS[type].balles) return false; donner(type) }
+  if (type === 'nitro') { if (moi.nitro >= 3) return false; moi.nitro++; if (!vus.has(type)) banniere(type); vus.add(type) } // expliqué une seule fois
+  else if (type === 'x2') { if (moi.double) return false; moi.double = true; if (!vus.has(type)) banniere(type); vus.add(type) }
+  else if (type === 'mystere') { if (tirage || arme.balles) return false; tirage = { t: 1.7, pas: 0, i: Math.floor(Math.random() * DEFILE.length), final: tirer1() } }
+  else { if (tirage || arme.balles) return false; donner(type) }
   jouer('objet'); return true
 }
 
@@ -124,7 +125,7 @@ $('accueil').onsubmit = async (ev) => {
   Object.assign(profil, profilPropre(profil)); $('erreur').textContent = ''; $('entrer').disabled = true; $('entrer').textContent = 'Connexion…'
   try { localStorage.setItem('desert-salto', JSON.stringify(profil)) } catch { /* navigation privée : tant pis */ }
   demarrerSon(); moteur ??= new Moteur()
-  const r = new Reseau(recevoir)
+  const r = new Reseau((m, de) => { recevoir(m, de); for (const b of bots.values()) b.entendre(m, de) }); r.surEnvoi = (m) => { for (const b of bots.values()) b.entendre(m, m.i_) }
   try {
     if (code) { const m = await r.rejoindre(code, profil); reseau = r; majJoueurs(); if (m.phase === 'jeu') { commencer(0, m.reste); m.tours.forEach((g, i) => { if (g && lieux[i]) { tours[i] = g; lieux[i] = M.placeObjet(i, g); armes.remettre(i, lieux[i]) } }) } else ouvrirSalon() }
     else {
@@ -145,16 +146,23 @@ function ouvrirSalon(resultats = null) {
   moi.placer(POSE_MENU.x, POSE_MENU.z, POSE_MENU.cap); moi.score = 0; vue.ac.copy(moi.c); vue.aq.copy(moi.q); majJoueurs()
 }
 function ligne(j, droite, balise) { const li = document.createElement('li'), d = document.createElement(balise); li.style.setProperty('--c', MOTOS[j.moto][1]); d.textContent = droite; li.append(j.nom, d); return li }
+// Prépare l'affichage d'un pilote d'avance, en tâche de fond : sinon le jeu se fige un instant la première fois qu'on le voit.
+function preparer(objet) { renderer.setRenderTarget(post.image); renderer.compileAsync(objet, camera, scene); renderer.setRenderTarget(null) }
 function majJoueurs() {
   if (!reseau) return
   const ids = new Set(reseau.joueurs.map((j) => j.id))
   for (const [id, a] of autres) if (!ids.has(id)) { a.avatar.retirer(); armes.retirer(id); a.moteur?.arreter(); autres.delete(id) }
   for (const j of reseau.joueurs) {
     if (j.id === reseau.id) { if (avatar.numero !== j.numero) { avatar.numero = j.numero; avatar.habiller(profil) } continue }
-    if (!autres.has(j.id)) { const a = new Avatar(scene, j, j.numero); a.racine.visible = false; autres.set(j.id, { id: j.id, profil: j, avatar: a, tampon: [], decalage: Infinity, score: j.score, c: V(), v: V(), q: new THREE.Quaternion(), pied: V(), surMoto: true, immunise: true, moteur: new Moteur() }) }
+    if (!autres.has(j.id)) { const a = new Avatar(scene, j, j.numero); a.racine.visible = false; preparer(a.racine); autres.set(j.id, { id: j.id, profil: j, avatar: a, tampon: [], decalage: Infinity, score: j.score, c: V(), v: V(), q: new THREE.Quaternion(), pied: V(), surMoto: true, immunise: true, moteur: new Moteur() }) }
   }
-  $('combien').textContent = `${reseau.joueurs.length}/6`
-  $('pilotes').replaceChildren(...reseau.joueurs.map((j, i) => ligne(j, [i === 0 && 'hôte', j.id === reseau.id && 'toi'].filter(Boolean).join(', '), 'small')))
+  $('combien').textContent = `${reseau.joueurs.filter((j) => !estBot(j.id)).length}/6`
+  const nb = reseau.joueurs.filter((j) => estBot(j.id)).length; $('nbBots').textContent = nb ? `+ ${nb} bots pour remplir la map` : ''
+  if (reseau.hote) {
+    for (const id of bots.keys()) if (!autres.has(id)) bots.delete(id)
+    for (const j of reseau.joueurs) if (estBot(j.id) && !bots.has(j.id)) bots.set(j.id, new Bot(j.id, j.numero, mondeDe(j.id)))
+  }
+  $('pilotes').replaceChildren(...reseau.joueurs.filter((j) => !estBot(j.id)).map((j, i) => ligne(j, [i === 0 && 'hôte', j.id === reseau.id && 'toi'].filter(Boolean).join(', '), 'small')))
 }
 const T = (await navigator.keyboard?.getLayoutMap?.().catch(() => null)) ?? new Map([['KeyW', 'z'], ['KeyA', 'q'], ['KeyQ', 'a']])
 const k = (c) => (T.get(c) ?? c.slice(3)).toUpperCase()
@@ -189,7 +197,7 @@ $('muet').onclick = () => { $('muet').textContent = couper() ? 'Remettre le son'
 function commencer(decompte, duree) {
   phase = 'jeu'; depart = performance.now() + decompte * 1000; fin = depart + duree * 1000; dernierBip = 4
   const d = M.DEPARTS[(reseau.joueurs.find((j) => j.id === reseau.id)?.numero ?? 1) - 1]
-  moi.score = 0; moi.nitro = 1; tours = M.OBJETS.map(() => 0); lieux = [...M.OBJETS]; tirage = null; arme.reserve = ''; moi.double = false; moi.placer(d.x, d.z, d.cap); moi.derniere = ''; Object.assign(verrou, { cible: null, t: 0 }); effets.effacer(); vue.ac.copy(moi.c); vue.aq.copy(moi.q); cam.yaw = d.cap; cam.ox = cam.oy = 0
+  moi.score = 0; moi.nitro = 1; tours = M.OBJETS.map(() => 0); lieux = [...M.OBJETS]; tirage = null; for (const b of bots.values()) b.demarrer(); moi.double = false; moi.placer(d.x, d.z, d.cap); moi.derniere = ''; Object.assign(verrou, { cible: null, t: 0 }); effets.effacer(); vue.ac.copy(moi.c); vue.aq.copy(moi.q); cam.yaw = d.cap; cam.ox = cam.oy = 0
   for (const a of autres.values()) a.score = 0
   $('verrou').hidden = $('alerte').hidden = true
   objetsPris.clear(); arme.balles = 0; armes.vider(); $('pouvoir').classList.remove('vu'); armes.objets.forEach((o, i) => armes.remettre(i, lieux[i]))
@@ -314,8 +322,7 @@ const rivaux = () => [...autres.values()].filter((a) => a.avatar.racine.visible)
 function utiliser(v) {
   const p = POUVOIRS[arme.type]; if (POUVOIR[arme.type](v) === false) return
   arme.attente = arme.type === 'mitrailleuse' ? 0.09 : 0.45; arme.relacher = arme.type !== 'mitrailleuse'
-  if (--arme.balles) return
-  if (arme.reserve) { const r = arme.reserve; arme.reserve = ''; Object.assign(arme, { type: r, balles: POUVOIRS[r].balles, relacher: true }) }
+  arme.balles--
 }
 function tirRecu(m, a, de) {
   const p = V(...m.p), v = V(...m.v); if (phase !== 'jeu' || !a.avatar.racine.visible) return
@@ -323,11 +330,12 @@ function tirRecu(m, a, de) {
   armes.balle(de, p, v, m.a); if (m.a) touffe(m.a, 2); jouer('tir', loin(p))
   if (m.a === reseau.id) { const d = v.sub(p).setY(0).normalize(); moi.encaisser(de, 2, d.x, d.z) }
 }
-function souffleSur(p, portee) { // notre explosion renverse les rivaux proches
-  for (const a of rivaux()) { const d = corpsDe(a).clone().sub(p); if (d.length() > portee) continue; d.setY(0).normalize(); reseau.envoyer({ k: 'coup', a: a.id, g: 3, d: [d.x, d.z], c: 1, i_: reseau.id }) }
+function souffleSur(p, portee, par = reseau.id) { // notre explosion, ou celle d'un bot, renverse les rivaux proches
+  if (par !== reseau.id && (moi.surMoto ? moi.c : moi.pied).distanceTo(p) < portee) { const d = V().copy(moi.c).sub(p).setY(0).normalize(); dire({ k: 'coup', a: reseau.id, g: 3, d: [d.x, d.z], c: 1 }, par) }
+  for (const a of rivaux()) { if (a.id === par) continue; const d = corpsDe(a).clone().sub(p); if (d.length() > portee) continue; d.setY(0).normalize(); reseau.envoyer({ k: 'coup', a: a.id, g: 3, d: [d.x, d.z], c: 1, i_: par }) }
 }
 function exploser(p, par, portee) {
-  jouer('boum', loin(p)); secousse = Math.max(secousse, 0.7 * Math.max(0, 1 - (moi.surMoto ? moi.c : moi.pied).distanceTo(p) / 30)); if (par !== reseau.id) return
+  jouer('boum', loin(p)); secousse = Math.max(secousse, 0.7 * Math.max(0, 1 - (moi.surMoto ? moi.c : moi.pied).distanceTo(p) / 30)); if (bots.has(par)) return souffleSur(p, portee, par); if (par !== reseau.id) return
   souffleSur(p, portee); M.CAISSES.forEach((c, i) => { if (Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) < portee * 0.8 && extras.entiere(i)) casser(i, V(c.x - p.x, 3, c.z - p.z).setLength(6)) })
 }
 let pasEtoile = 0
@@ -339,12 +347,38 @@ function dangers(dt) { // bananes sous nos roues, et rivaux bousculés avec l'é
   if (moi.etoile > 0 && pasEtoile <= 0 && moi.surMoto) for (const a of rivaux()) if (!a.immunise && corpsDe(a).distanceTo(moi.c) < 2.4) { pasEtoile = 0.5; const d = V().copy(a.c).sub(moi.c).setY(0).normalize(); jouer('coup'); reseau.envoyer({ k: 'coup', a: a.id, g: 3, d: [d.x, d.z], c: 1, i_: reseau.id }) }
 }
 
+// ---- les bots, conduits par l'hôte : leurs messages partent chez les autres, et nous les recevons comme ceux d'un joueur
+const bots = new Map()
+function dire(m, de) { reseau.envoyer({ ...m, i_: de }); recevoir(m, de) }
+const mondeDe = (id) => ({
+  joints: () => { const a = autres.get(id)?.avatar; return a?.racine.visible ? a.J : moi.joints() }, dire: (m) => dire(m, id), libre: (de, vers) => { const d = de.distanceTo(vers); return arret(de, V().copy(vers).sub(de).normalize(), d).distanceTo(de) > d - 2 },
+  objets: () => enPlace, ramasser: (i) => { const g = tours[i] + 1; enPlace[i] = null; prendre(i, undefined, g); reseau.envoyer({ k: 'objet', n: i, g, i_: id }) },
+  pieges: armes.pieges, depieger: (n) => { armes.depieger(n); reseau.envoyer({ k: 'finpiege', n, i_: id }) }
+})
+let enPlace = [] // les objets qu'on peut ramasser en ce moment
+function menerBots(dt, nb) {
+  enPlace = lieux.map((o, i) => (objetsPris.has(i) ? null : o))
+  const tous = [{ id: reseau.id, c: moi.c, v: moi.v, surMoto: moi.surMoto, immunise: moi.immunite > 0 || moi.etoile > 0 }, ...[...autres.values()].map((a) => { const p = bots.get(a.id)?.p; return p ? { id: a.id, c: p.c, v: p.v, surMoto: p.surMoto, immunise: p.immunite > 0 || p.etoile > 0 } : a })]
+  for (const b of bots.values()) {
+    b.p.temps = tempsRoute(); b.avancer(dt, PAS, nb, tous.filter((r) => r.id !== b.id)); const c = b.p.c
+    if (b.p.surMoto && b.p.v.length() > 4) M.CAISSES.forEach((o, i) => {
+      if (Math.abs(c.x - o.x) > 2.2 || Math.abs(c.z - o.z) > 2.2 || !extras.entiere(i) || Math.hypot(c.x - o.x, c.z - o.z) > o.t * 0.55 + 0.75 || c.y - 0.75 > o.y + o.t) return
+      const G = prendre(500 + i, b.p.v); if (!G) return; b.p.score += G.pts; reseau.envoyer({ k: 'objet', n: 500 + i, i_: b.id })
+      if (G.explose) souffleSur(V(o.x, o.y + 0.6, o.z), 5, b.id)
+    })
+  }
+}
+
 // ---- envoi de notre position, 20 fois par seconde ; l'hôte tient aussi le chrono
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000
-let tick = 0
+let tick = 0, nEnvoi = 0
+const etatDe = (p, id, w) => ({ k: 's', i_: id, t: Math.round(performance.now()), m: MODES.indexOf(p.mode), p: p.c.toArray().map(r2), q: p.q.toArray().map(r3), v: p.v.toArray().map(r2), d: r2(p.direction), o: p.pose, f: !!p.furie, r: p.pied.toArray().map(r2), h: r2(p.capPied), c: r2(p.course), n: p.score, i: p.immunite > 0, g: r2(p.charge), z: p.regime > 0.5, u: p.turbo > 0, w, y: (p.etoile > 0 ? 1 : 0) | (p.bouclier > 0 ? 2 : 0) | (p.ralenti > 0 ? 4 : 0) })
 setInterval(() => {
   if (!reseau) return
-  reseau.envoyer({ k: 's', i_: reseau.id, t: Math.round(performance.now()), m: MODES.indexOf(moi.mode), p: moi.c.toArray().map(r2), q: moi.q.toArray().map(r3), v: moi.v.toArray().map(r2), d: r2(moi.direction), o: moi.pose, f: !!moi.furie, r: moi.pied.toArray().map(r2), h: r2(moi.capPied), c: r2(moi.course), n: moi.score, i: moi.immunite > 0, g: r2(moi.charge), z: moi.regime > 0.5, u: moi.turbo > 0, w: arme.balles > 0 ? (POUVOIRS[arme.type].genre ?? -1) + 1 : 0, y: (moi.etoile > 0 ? 1 : 0) | (moi.bouclier > 0 ? 2 : 0) | (moi.ralenti > 0 ? 4 : 0) })
+  reseau.envoyer(etatDe(moi, reseau.id, arme.balles > 0 ? (POUVOIRS[arme.type].genre ?? -1) + 1 : 0)); nEnvoi++
+  if (phase === 'jeu') for (const b of bots.values()) { // chez nous 20 fois par seconde, chez les autres 10 : assez fluide, et deux fois moins lourd pour la connexion
+    const m = etatDe(b.p, b.id, b.enMain); recevoir(m, b.id); if ((nEnvoi + b.numero) % 2) reseau.envoyer(m); const j = reseau.joueurs.find((j) => j.id === b.id); if (j) j.score = b.p.score
+  }
   if (!reseau.hote || phase !== 'jeu') return
   const reste = (fin - performance.now()) / 1000
   if (reste < -0.4) { reseau.joueurs[0].score = moi.score; const j = reseau.joueurs; reseau.envoyer({ k: 'fin', joueurs: j }); terminer(j) } else if (++tick % 60 === 0) reseau.envoyer({ k: 'temps', reste })
@@ -403,7 +437,7 @@ function majCamera(dt) {
 const fondCarte = document.createElement('canvas'); fondCarte.width = fondCarte.height = 256
 {
   const c = fondCarte.getContext('2d'), d = c.createImageData(256, 256)
-  for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) { const x = i * 4 - 510, z = j * 4 - 510, h = M.hauteur(x, z), l = M.borne(0.72 + (h - M.hauteur(x - 4, z - 4)) * 0.07, 0.35, 1.2), t = M.lisse(8, 80, h), p = M.dansParc(x, z), o = (j * 256 + i) * 4; const col = p ? [150, 158, 160] : M.piste(x, z) > 0.5 ? [120, 74, 44] : [M.melange(206, 158, t), M.melange(158, 88, t), M.melange(100, 58, t)]; for (let k = 0; k < 3; k++) d.data[o + k] = col[k] * l; d.data[o + 3] = 255 }
+  for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) { const x = (i + 0.5) * M.DEMI / 128 - M.DEMI, z = (j + 0.5) * M.DEMI / 128 - M.DEMI, h = M.hauteur(x, z), l = M.borne(0.72 + (h - M.hauteur(x - 4, z - 4)) * 0.07, 0.35, 1.2), t = M.lisse(8, 80, h), p = M.dansParc(x, z), o = (j * 256 + i) * 4; const col = p ? [150, 158, 160] : M.piste(x, z) > 0.5 ? [120, 74, 44] : [M.melange(206, 158, t), M.melange(158, 88, t), M.melange(100, 58, t)]; for (let k = 0; k < 3; k++) d.data[o + k] = col[k] * l; d.data[o + 3] = 255 }
   c.putImageData(d, 0, 0)
 }
 let prochainHud = 0
@@ -413,8 +447,8 @@ function majHud(t) {
   $('chrono').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('chrono').classList.toggle('presse', s <= 20)
   $('vitesse').textContent = Math.round((moi.surMoto ? moi.v.length() : 0) * 3.6);
   [...$('nitros').querySelectorAll('i')].forEach((e, i) => e.classList.toggle('plein', i < moi.nitro)); $('equilibre').style.setProperty('--v', Math.max(0, moi.stabilite)); $('double').classList.toggle('vu', moi.double)
-  const cle = tirage ? '?' : `${arme.balles ? arme.type : ''}${arme.reserve}` // on ne redessine la case que si elle change
-  if (cle !== $('cases').dataset.cle) { $('cases').dataset.cle = cle; $('case').classList.toggle('defile', !!tirage); if (!tirage) $('case').innerHTML = arme.balles ? icone(arme.type) : ''; $('case').style.setProperty('--c', arme.balles && !tirage ? POUVOIRS[arme.type].couleur : '#fff'); $('reserve').innerHTML = arme.reserve ? icone(arme.reserve) : '' }
+  const cle = tirage ? '?' : arme.balles ? arme.type : '' // on ne redessine la case que si elle change
+  if (cle !== $('cases').dataset.cle) { $('cases').dataset.cle = cle; $('case').classList.toggle('defile', !!tirage); if (!tirage) $('case').innerHTML = arme.balles ? icone(arme.type) : ''; $('case').style.setProperty('--c', arme.balles && !tirage ? POUVOIRS[arme.type].couleur : '#fff') }
   $('touchePouvoir').textContent = arme.balles && !tirage ? (manette.utilisee ? 'Carré □' : 'Clic gauche') : ''
   $('reste').textContent = !tirage && arme.balles > 1 ? arme.balles : ''
   const plein = moi.mana >= 1; $('furie').style.setProperty('--v', moi.mana); $('furie').classList.toggle('pleine', plein); $('furie').lastElementChild.textContent = plein ? `En l’air : ${manette.utilisee ? 'Croix ✕' : 'Espace'}` : ''
@@ -428,7 +462,7 @@ function majHud(t) {
   const c = $('carte').getContext('2d'), R = 95, e = 0.36 // px par mètre
   c.save(); c.clearRect(0, 0, 190, 190); c.beginPath(); c.arc(R, R, R, 0, 7); c.clip(); c.fillStyle = '#8a5a38'; c.fillRect(0, 0, 190, 190); c.translate(R, R); c.rotate(cam.yaw + cam.ox + Math.PI)
   const p = moi.surMoto ? moi.c : moi.pied
-  c.drawImage(fondCarte, (-512 - p.x) * e, (-512 - p.z) * e, 1024 * e, 1024 * e)
+  c.drawImage(fondCarte, (-M.DEMI - p.x) * e, (-M.DEMI - p.z) * e, 2 * M.DEMI * e, 2 * M.DEMI * e)
   const point = (x, z, r, col) => { let dx = (x - p.x) * e, dz = (z - p.z) * e; const d = Math.hypot(dx, dz); if (r > 4 && d > 87) { dx *= 87 / d; dz *= 87 / d } c.fillStyle = col; c.beginPath(); c.arc(dx, dz, r, 0, 7); c.fill() }
   lieux.forEach((o, i) => { if (!objetsPris.has(i)) point(o.x, o.z, M.OBJETS[i].type === 'mystere' ? 1.7 : 2.8, POUVOIRS[M.OBJETS[i].type].couleur) })
   c.strokeStyle = '#fff'; c.lineWidth = 2
@@ -480,7 +514,7 @@ function image(t) {
     if (mire) { $('viseur').classList.toggle('cible', !!mire.cible); if (e.tir && !arme.relacher && arme.attente <= 0) utiliser(mire) }
     if (lance && !arret) { if (e.poing) frapper(nCoup % 2); if (e.reprendre) moi.recuperer() }
     const entrees = lance && !arret ? { ...e, camera: cam.yaw + cam.ox } : { ...RIEN }, tous = [...autres.values()]
-    accu += dt
+    accu += dt; if (lance && bots.size) menerBots(dt, Math.floor(accu / PAS))
     while (accu >= PAS) { accu -= PAS; vue.ac.copy(moi.c); vue.aq.copy(moi.q); moi.pas(PAS, entrees, tous); entrees.nitro = false }
     const f = accu / PAS
     if (vue.ac.distanceTo(moi.c) > 3) { vue.ac.copy(moi.c); vue.aq.copy(moi.q) }
@@ -522,4 +556,4 @@ renderer.setAnimationLoop(image)
 $('menu').hidden = false; $('chargement').style.cssText = 'opacity: 0; pointer-events: none'; setTimeout(() => $('chargement').remove(), 500)
 if (!profil.nom) $('pseudo').focus()
 addEventListener('pagehide', () => { if (reseau) { reseau.fini = true; reseau.peer.destroy() } }) // les autres voient tout de suite qu'on est parti
-window.salto = { moi, arme, donner, prendrePouvoir, get lieux() { return lieux }, armes, extras, cam, autres, get phase() { return phase }, renderer, verrou, effets, get niveau() { return niveau }, alleger, get reseau() { return reseau }, camera, scene, post } // pour déboguer depuis la console
+window.salto = { moi, bots, arme, donner, prendrePouvoir, get lieux() { return lieux }, armes, extras, cam, autres, get phase() { return phase }, renderer, verrou, effets, get niveau() { return niveau }, alleger, get reseau() { return reseau }, camera, scene, post } // pour déboguer depuis la console

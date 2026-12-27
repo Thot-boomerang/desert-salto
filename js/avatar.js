@@ -111,6 +111,19 @@ function fabriquer() {
   return pieces
 }
 
+// De loin, une moto est faite de quelques blocs déjà colorés : c'est le nombre de pièces à dessiner qui fait ramer, pas leur finesse.
+const blocs = new Map(), matBloc = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide })
+function enBloc(groupe, cle, sauf) { // renvoie le bloc et les pièces qu'il remplace
+  const pieces = [], I = new THREE.Matrix4(); groupe.updateMatrixWorld(true); I.copy(groupe.matrixWorld).invert()
+  const voir = (o) => { if (o === sauf) return; if (o.isMesh && !o.fourrure && !o.material.transparent && !o.children.some((f) => f.fourrure)) pieces.push(o); o.children.forEach(voir) }; voir(groupe)
+  if (!blocs.has(cle)) blocs.set(cle, mergeGeometries(pieces.map((m) => {
+    const g = fus([m.geometry]).applyMatrix4(new THREE.Matrix4().multiplyMatrices(I, m.matrixWorld)), n = g.attributes.position.count, t = new Float32Array(n * 3), c = m.material.color
+    for (let i = 0; i < n; i++) c.toArray(t, i * 3)
+    return g.setAttribute('color', new THREE.BufferAttribute(t, 3))
+  })))
+  const bloc = new THREE.Mesh(blocs.get(cle), matBloc); bloc.castShadow = bloc.receiveShadow = true; bloc.layers.set(1); groupe.add(bloc); return { bloc, pieces }
+}
+
 // ---------------------------------------------------------------- les 10 têtes (origine : centre de la tête, visage vers +Z)
 function faireTete(i, matMoto) {
   const tete = faireVisage(i), g = new THREE.Group(); tete.add(g); g.scale.setScalar({ 4: 1.3, 5: 1.15 }[i] ?? 1.8); g.position.y = { 4: 0.05, 5: 0.1 }[i] ?? 0.018
@@ -196,6 +209,10 @@ export class Avatar {
     const c = document.createElement('canvas').getContext('2d'); c.font = '700 44px Bahnschrift, "Arial Narrow", sans-serif'
     const l = Math.ceil(c.measureText(profil.nom).width) + 44
     const t = toile(l, 64, (c) => { c.font = '700 44px Bahnschrift, "Arial Narrow", sans-serif'; c.fillStyle = 'rgba(18,13,10,.72)'; c.beginPath(); c.roundRect(0, 0, l, 64, 12); c.fill(); c.fillStyle = MOTOS[profil.moto][1]; c.fillRect(0, 56, l, 8); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(profil.nom, l / 2, 31) }); this.textures = [num, t]
+    const lots = [enBloc(this.corps, `corps${profil.moto}`), enBloc(dd, `avant${profil.moto}`, this.rAv), enBloc(this.rAv, 'roueAv'), enBloc(this.rAr, 'roueAr'), enBloc(this.tete, `tete${an}-${profil.moto}`)], remplacees = new Set(lots.flatMap((l) => l.pieces)), unis = new Set(lots.map((l) => l.bloc))
+    this.grosPoils = new Set(this.fourrures.filter((f) => f.parent === this.torse || (f.geometry.boundingSphere ?? (f.geometry.computeBoundingSphere(), f.geometry.boundingSphere)).radius > 0.12 && f.parent.parent === this.tete))
+    // Chaque pièce et sa taille : de loin, les petites n'ont plus d'ombre, puis ne sont plus dessinées.
+    this.recul = -1; this.pieces = []; this.racine.traverse((m) => { if (!m.isMesh || m.fourrure || m === this.tache) return; m.geometry.boundingSphere ?? m.geometry.computeBoundingSphere(); this.pieces.push({ m, r: m.geometry.boundingSphere.radius, ombre: m.castShadow, bloc: unis.has(m), remplacee: remplacees.has(m) }) })
     this.nom = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false })); this.nom.renderOrder = 10; this.nom.ratio = l / 64; this.racine.add(this.nom)
   }
   retirer() { this.scene.remove(this.racine); for (const t of this.textures) t.dispose() }
@@ -293,7 +310,9 @@ export class Avatar {
     }
     if (camera) {
       const l = camera.position.distanceTo(J[2]), h = borne(l * 0.034, 0.26, 9)
-      this.nom.position.copy(J[2]); this.nom.position.y += (this.profil.tete === 5 ? 0.86 : 0.62) + h * 0.6; const nc = l < 9 ? COUCHES : l < 15 ? 9 : l < 28 ? 5 : 0; for (const f of this.fourrures) { f.count = Math.min(nc, Avatar.couches); f.visible = nc > 0 } this.nom.scale.set(h * this.nom.ratio, h, 1)
+      const recul = l < 11 ? 0 : l < 32 ? 1 : l < 60 ? 2 : 3
+      if (recul !== this.recul) { this.recul = recul; for (const { m, r, ombre, bloc, remplacee } of this.pieces) { m.castShadow = ombre && (recul === 0 || (recul === 1 ? r > 0.16 : recul === 2 && r > 0.3)); m.layers.set((bloc ? recul === 0 : remplacee ? recul > 0 : recul >= 2 && r < (recul === 2 ? 0.05 : 0.1)) ? 1 : 0) } }
+      this.nom.position.copy(J[2]); this.nom.position.y += (this.profil.tete === 5 ? 0.86 : 0.62) + h * 0.6; const nc = l < 9 ? COUCHES : l < 15 ? 9 : l < 28 ? 5 : 0; for (const f of this.fourrures) { f.count = Math.min(nc, Avatar.couches); f.visible = nc > 0 && (l < 15 || this.grosPoils.has(f)) } this.nom.scale.set(h * this.nom.ratio, h, 1)
     }
   }
 }
