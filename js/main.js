@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.js'
 import * as M from './monde.js'
 import { Pilote, MODES, multiplier } from './physique.js'
+import { DUREE_FURIE } from './furies.js'
 import { creerDecor } from './rendu.js'
 import { Avatar, MOTOS, TETES } from './avatar.js'
 import { creerExtras } from './extras.js'
@@ -57,7 +58,7 @@ function signaler(nom, d = {}) {
   if (nom === 'pleine') { montrerFigure('Jauge pleine', 'Furie prête'); return jouer('pleine') }
   if (nom === 'chute') {
     const par = d.par && autres.get(d.par)
-    montrerFigure(d.voiture ? 'Une voiture t’a renversé' : par ? `${par.profil.nom} t’a fait tomber` : '', 'À terre !', '', true); jouer('chute'); secousse = 0.5
+    montrerFigure(d.voiture ? 'Une voiture t’a renversé' : par ? `${par.profil.nom} t’a fait tomber` : d.furie ? 'Saut trop court' : '', d.furie ? 'Furie ratée !' : 'À terre !', '', true); jouer('chute'); secousse = 0.5
     if (phase === 'jeu') reseau?.envoyer({ k: 'tombe', par: d.par ?? '', i_: reseau.id })
     effets.poils(moi.c, moi.v, profil.tete, 18); effets.sang(moi.c, moi.v, 5)
     return poussiere(moi.c, 24, 5)
@@ -172,7 +173,7 @@ const GESTES = [ // geste, clavier-souris, manette PlayStation, ce que ça rappo
   ['Frapper, ou utiliser le pouvoir ramassé', 'Clic gauche', 'Carré □', '250 si l’autre tombe'], ['Ramener la moto', k('KeyT'), 'Share / Create'],
   ['Figures, en l’air'],
   ['Salto arrière, salto avant', `${k('KeyS')}, ${k('KeyW')}`, 'Stick ↓, ↑', '500, 600'], ['Vrille', `${k('KeyA')}, ${k('KeyD')}`, 'Stick ←, →', '420 le tour'], ['Tonneau', k('KeyQ'), 'L1', '550'],
-  ['Figure de style : une autre à chaque appui', k('KeyE'), 'R1', '360 à 850 / s'], ['Furie, quand la jauge est pleine', 'Espace', 'Croix ✕', '5 000']
+  ['Figure de style : une autre à chaque appui', k('KeyE'), 'R1', '360 à 850 / s'], ['Furie : jauge pleine et très gros saut, sinon tu tombes', 'Espace', 'Croix ✕', '5 000']
 ]
 let appareil = '' // 'pc' ou 'pad' : ce que montrent les tableaux de touches
 function montrerTouches(quoi) {
@@ -372,7 +373,7 @@ function menerBots(dt, nb) {
 // ---- envoi de notre position, 20 fois par seconde ; l'hôte tient aussi le chrono
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000
 let tick = 0, nEnvoi = 0
-const etatDe = (p, id, w) => ({ k: 's', i_: id, t: Math.round(performance.now()), m: MODES.indexOf(p.mode), p: p.c.toArray().map(r2), q: p.q.toArray().map(r3), v: p.v.toArray().map(r2), d: r2(p.direction), o: p.pose, f: !!p.furie, r: p.pied.toArray().map(r2), h: r2(p.capPied), c: r2(p.course), n: p.score, i: p.immunite > 0, g: r2(p.charge), z: p.regime > 0.5, u: p.turbo > 0, w, y: (p.etoile > 0 ? 1 : 0) | (p.bouclier > 0 ? 2 : 0) | (p.ralenti > 0 ? 4 : 0) })
+const etatDe = (p, id, w) => ({ k: 's', i_: id, t: Math.round(performance.now()), m: MODES.indexOf(p.mode), p: p.c.toArray().map(r2), q: p.q.toArray().map(r3), v: p.v.toArray().map(r2), d: r2(p.direction), o: p.pose, f: p.furie?.n ?? 0, ft: r3(p.furie?.t ?? 0), r: p.pied.toArray().map(r2), h: r2(p.capPied), c: r2(p.course), n: p.score, i: p.immunite > 0, g: r2(p.charge), z: p.regime > 0.5, u: p.turbo > 0, w, y: (p.etoile > 0 ? 1 : 0) | (p.bouclier > 0 ? 2 : 0) | (p.ralenti > 0 ? 4 : 0) })
 setInterval(() => {
   if (!reseau) return
   reseau.envoyer(etatDe(moi, reseau.id, arme.balles > 0 ? (POUVOIRS[arme.type].genre ?? -1) + 1 : 0)); nEnvoi++
@@ -392,8 +393,8 @@ function majAutre(a, dt) {
   const s = b[i], n = b[i + 1], va = V(...s.v)
   if (n && t > s.t) { const f = (t - s.t) / (n.t - s.t); if (V(...s.p).distanceTo(V(...n.p)) < 12) { a.c.fromArray(s.p).lerp(V(...n.p), f); a.pied.fromArray(s.r).lerp(V(...n.r), f) } else { a.c.fromArray(n.p); a.pied.fromArray(n.r) } a.q.fromArray(s.q).normalize().slerp(new THREE.Quaternion(...n.q).normalize(), f); a.v.copy(va).lerp(V(...n.v), f) }
   else { a.c.fromArray(s.p).addScaledVector(va, M.borne((t - s.t) / 1000, 0, 0.2)); a.q.fromArray(s.q); if (a.q.lengthSq() < 0.5) a.q.identity(); a.q.normalize(); a.v.copy(va); a.pied.fromArray(s.r) }
-  a.surMoto = s.m !== 3 && s.m !== 4; a.immunise = s.i || !!(s.y & 1); a.gaz = s.z; a.turbo = s.u; a.furie = s.f; a.mode = MODES[s.m]; a.direction = s.d
-  a.avatar.maj(dt, { mode: a.mode, c: a.c, q: a.q, v: a.v, direction: s.d, pose: s.o, pied: a.pied, capPied: s.h, course: s.c, charge: s.g, gaz: s.z }, camera)
+  a.surMoto = s.m !== 3 && s.m !== 4; a.immunise = s.i || !!(s.y & 1); a.gaz = s.z; a.turbo = s.u; a.furie = s.f ? { n: s.f, t: M.borne(s.ft + (t - s.t) / 1000 / DUREE_FURIE, 0, 1) } : null; a.mode = MODES[s.m]; a.direction = s.d
+  a.avatar.maj(dt, { mode: a.mode, c: a.c, q: a.q, v: a.v, direction: s.d, furie: a.furie, pose: s.o, pied: a.pied, capPied: s.h, course: s.c, charge: s.g, gaz: s.z }, camera)
   armes.porter(a.id, a.avatar, s.w - 1); armes.aura(a.id, a.avatar, s.y, corpsDe(a))
   const d = a.c.distanceTo(camera.position), vers = V().copy(a.c).sub(camera.position).normalize().dot(V(1, 0, 0).applyQuaternion(camera.quaternion))
   a.moteur?.regler(a.surMoto ? M.borne((s.z ? 0.5 : 0) + a.v.length() / 70, 0, 1) : 0, a.surMoto ? 0.9 * Math.max(0, 1 - d / 110) ** 2 : 0, vers * 0.7)
@@ -421,8 +422,10 @@ function majCamera(dt) {
   }
   if (cam.c.distanceTo(cible) > 25) cam.c.copy(cible)
   cam.c.x = cible.x; cam.c.z = cible.z; cam.c.y += (cible.y - cam.c.y) * (1 - Math.exp(-16 * dt))
-  const dv = aPied ? 5 : 5.2 + Math.min(2.2, vh * 0.045) + (moi.mode === 'air' ? 1.1 : 0); cam.d += (dv - cam.d) * (1 - Math.exp(-3 * dt))
-  const yaw = cam.yaw + cam.ox, haut = 0.24 + cam.oy, p = camera.position
+  const dv = aPied ? 5 : 5.2 + Math.min(2.2, vh * 0.045) + (moi.mode === 'air' ? 1.1 : 0) + (moi.furie ? 0.9 : 0); cam.d += (dv - cam.d) * (1 - Math.exp(-3 * dt))
+  // Pendant une Furie, la caméra prend du champ et passe sur le côté, puis revient derrière pour la réception.
+  const tourne = moi.furie && !matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.sin(Math.PI * moi.furie.t) * 1.15 : 0; cam.furie = (cam.furie ?? 0) + (tourne - (cam.furie ?? 0)) * (1 - Math.exp(-8 * dt))
+  const yaw = cam.yaw + cam.ox + cam.furie, haut = 0.24 + cam.oy, p = camera.position
   cam.creux *= Math.exp(-6 * dt); p.set(cam.c.x - Math.sin(yaw) * Math.cos(haut) * cam.d, cam.c.y + 0.75 - cam.creux + Math.sin(haut) * cam.d, cam.c.z - Math.cos(yaw) * Math.cos(haut) * cam.d)
   // Un relief entre la caméra et le pilote : elle passe par-dessus.
   for (let i = 1; i <= 5; i++) { const s = i / 5, y = M.hauteur(M.melange(cam.c.x, p.x, s), M.melange(cam.c.z, p.z, s)) + 0.55; p.y = Math.max(p.y, cam.c.y + (y - cam.c.y) / s * (s === 1 ? 1 : 0.9)) }
@@ -451,14 +454,14 @@ function majHud(t) {
   if (cle !== $('cases').dataset.cle) { $('cases').dataset.cle = cle; $('case').classList.toggle('defile', !!tirage); if (!tirage) $('case').innerHTML = arme.balles ? icone(arme.type) : ''; $('case').style.setProperty('--c', arme.balles && !tirage ? POUVOIRS[arme.type].couleur : '#fff') }
   $('touchePouvoir').textContent = arme.balles && !tirage ? (manette.utilisee ? 'Carré □' : 'Clic gauche') : ''
   $('reste').textContent = !tirage && arme.balles > 1 ? arme.balles : ''
-  const plein = moi.mana >= 1; $('furie').style.setProperty('--v', moi.mana); $('furie').classList.toggle('pleine', plein); $('furie').lastElementChild.textContent = plein ? `En l’air : ${manette.utilisee ? 'Croix ✕' : 'Espace'}` : ''
+  const plein = moi.mana >= 1; $('furie').style.setProperty('--v', moi.furie ? 1 - moi.furie.t : moi.mana); $('furie').classList.toggle('pleine', plein); $('furie').lastElementChild.textContent = !plein ? '' : moi.mode !== 'air' ? 'Prête : vise un très gros saut' : moi.tempsDeVol() > DUREE_FURIE + 0.05 ? `Maintenant : ${manette.utilisee ? 'Croix ✕' : 'Espace'} !` : 'Saut trop court'
   const l = [{ ...profil, score: moi.score, moi: true }, ...[...autres.values()].map((a) => ({ ...a.profil, score: a.score }))].sort((a, b) => b.score - a.score)
   // Le combo en cours : figures du saut, multiplicateur, et le temps qu'il reste pour l'enchaîner.
   const vol = moi.mode === 'air' || moi.mode === 'grind', b = vol ? moi.bilan() : null, total = b?.total ?? moi.chaine, m = multiplier(total)
   $('combo').classList.toggle('vu', total > 0); $('combo').style.setProperty('--v', vol ? 1 : moi.tChaine / 3.5); $('combo').classList.toggle('chaud', m >= 3)
   $('combo').children[0].textContent = `×${String(m).replace('.', ',')}`; $('combo').children[1].textContent = b?.noms.length ? b.noms.join(' + ') : total ? `${total} figure${total > 1 ? 's' : ''} : enchaîne !` : ''
   const cleS = l.map((j) => j.nom + j.score).join(); if (cleS !== $('scores').dataset.cle) { $('scores').dataset.cle = cleS; $('scores').replaceChildren(...l.map((j) => { const li = ligne(j, pts(j.score), 'b'); if (j.moi) li.className = 'moi'; return li })) }
-  $('conseil').textContent = moi.mode === 'debout' && moi.t > 0.6 ? `Cours jusqu’à ta moto (ou ${manette.utilisee ? 'Share' : k('KeyT')} pour la ramener)` : moi.mode === 'air' && moi.tAir > 0.25 && reussies < 6 ? (manette.utilisee ? 'Stick ↑ ↓ salto   ← → vrille   R1 style   L1 tonneau' : `${k('KeyS')} ${k('KeyW')} salto   ${k('KeyA')} ${k('KeyD')} vrille   ${k('KeyE')} style   ${k('KeyQ')} tonneau`) : ''
+  $('conseil').textContent = moi.mode === 'debout' && moi.t > 0.6 ? `Cours jusqu’à ta moto (ou ${manette.utilisee ? 'Share' : k('KeyT')} pour la ramener)` : moi.mode === 'air' && moi.tAir > 0.25 && !moi.furie && reussies < 6 ? (manette.utilisee ? 'Stick ↑ ↓ salto   ← → vrille   R1 style   L1 tonneau' : `${k('KeyS')} ${k('KeyW')} salto   ${k('KeyA')} ${k('KeyD')} vrille   ${k('KeyE')} style   ${k('KeyQ')} tonneau`) : ''
   const c = $('carte').getContext('2d'), R = 95, e = 0.36 // px par mètre
   c.save(); c.clearRect(0, 0, 190, 190); c.beginPath(); c.arc(R, R, R, 0, 7); c.clip(); c.fillStyle = '#8a5a38'; c.fillRect(0, 0, 190, 190); c.translate(R, R); c.rotate(cam.yaw + cam.ox + Math.PI)
   const p = moi.surMoto ? moi.c : moi.pied
@@ -492,7 +495,10 @@ function traces(dt, p) { // poussière sous les roues, flammes de nitro, étince
     if (!parc && Math.random() < dt * 26 * (0.4 + glisse)) decor.souffler(ar.x, y + 0.1, ar.z, -p.v.x * 0.12 + h() * 3, 2 + Math.random() * 3, -p.v.z * 0.12 + h() * 3, 'motte', 0.09 + Math.random() * 0.08, 0.7)
   }
   if (p.turbo > 0 || p.turbo === true) for (let i = 0; i < 2; i++) { const o = V(-0.13, 0.17, -0.88).applyQuaternion(p.q).add(p.c), d = V(0, 0.05, -1).applyQuaternion(p.q); decor.souffler(o.x, o.y, o.z, p.v.x + d.x * 7 + Math.random() - 0.5, p.v.y + d.y * 7 + Math.random() - 0.5, p.v.z + d.z * 7 + Math.random() - 0.5, i ? 'bleu' : 'feu', 0.28, 0.16 + Math.random() * 0.12) }
-  if (p.furie) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28, h = Math.random() * 2.2 - 0.6; decor.souffler(p.c.x + Math.cos(a) * 1.1, p.c.y + h, p.c.z + Math.sin(a) * 1.1, p.v.x * 0.5, p.v.y * 0.5, p.v.z * 0.5, i % 3 ? 'feu' : 'bleu', 0.3, 0.5) }
+  if (p.furie && vh > 3) { // la moto laisse un ruban de feu qui dessine sa trajectoire, sans cacher la figure
+    const m = (p.avatar ?? avatar).moto, o = V(0, 0.35, -0.75).applyQuaternion(m.quaternion).add(m.position)
+    for (let i = 0; i < 2; i++) decor.souffler(o.x, o.y, o.z, p.v.x * 0.15 + Math.random() - 0.5, p.v.y * 0.15 + Math.random() - 0.5, p.v.z * 0.15 + Math.random() - 0.5, i ? 'bleu' : 'feu', 0.26, 0.45)
+  }
   if (p.mode === 'grind') for (let i = 0; i < 3; i++) decor.souffler(p.c.x, p.c.y - 0.6, p.c.z, p.v.x * 0.4 + (Math.random() - 0.5) * 4, Math.random() * 3, p.v.z * 0.4 + (Math.random() - 0.5) * 4, 'etincelle', 0.09, 0.35)
 }
 
@@ -535,7 +541,7 @@ function image(t) {
     for (const [i, quand] of objetsPris) if (t > quand) { objetsPris.delete(i); lieux[i] = M.placeObjet(i, tours[i]); armes.remettre(i, lieux[i]) }
     traces(dt, moi); for (const a of autres.values()) if (a.avatar.racine.visible) traces(dt, a)
   } else { vue.c.copy(moi.c); vue.q.copy(moi.q) }
-  avatar.maj(dt, { mode: moi.mode, c: vue.c, q: vue.q, v: moi.v, direction: moi.direction, pose: moi.pose, pied: moi.pied, capPied: moi.capPied, course: moi.course, pantin: moi.mode === 'chute' ? moi.pantin : null, charge: moi.charge, gaz: e.gaz, impact: vue.impact, repos: !jeu }, camera)
+  avatar.maj(dt, { mode: moi.mode, c: vue.c, q: vue.q, v: moi.v, direction: moi.direction, furie: moi.furie, pose: moi.pose, pied: moi.pied, capPied: moi.capPied, course: moi.course, pantin: moi.mode === 'chute' ? moi.pantin : null, charge: moi.charge, gaz: e.gaz, impact: vue.impact, repos: !jeu }, camera)
   for (const a of autres.values()) majAutre(a, dt)
   armes.porter('moi', avatar, jeu && arme.balles > 0 ? POUVOIRS[arme.type].genre ?? -1 : -1); armes.aura('moi', avatar, jeu ? (moi.etoile > 0 ? 1 : 0) | (moi.bouclier > 0 ? 2 : 0) | (moi.ralenti > 0 ? 4 : 0) : 0, moi.surMoto ? vue.c : moi.pied); if (jeu && !$('viseur').hidden) avatar.nom.visible = false; else avatar.nom.visible = true
   armes.maj(dt, t / 1000, jeu ? [{ id: reseau.id, p: moi.surMoto ? moi.c : moi.pied }, ...[...autres.values()].filter((a) => a.avatar.racine.visible).map((a) => ({ id: a.id, p: corpsDe(a) }))] : [], exploser, camera.position)

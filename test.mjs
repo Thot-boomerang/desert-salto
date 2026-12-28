@@ -70,12 +70,19 @@ for (const [i, M] of MONTAGNES.entries()) { // on arrive en haut de chaque monta
     console.log('hasard', p.score, p.ev.filter(([n]) => n === 'chute').length, 'chutes')
   }
 }
-for (const [dir, e] of Object.entries({ neutre: {}, arriere: { pitch: -1 }, avant: { pitch: 1 }, cote: { dir: 1 } })) { // Furie : pleine elle part et paie, vide elle ne fait rien
-  for (const plein of [1, 0]) {
-    const p = nouveau(), m = MEGAS[1]; p.placer(m.x + m.dx * 2, m.z + m.dz * 2, cap(m)); p.mana = plein
-    avancer(p, 12, { gaz: 1 }, () => p.mode === 'air' && Math.hypot(p.c.x - m.x, p.c.z - m.z) > 90); avancer(p, 0.1, {}); avancer(p, 0.05, { ...e, saut: true }); avancer(p, 8, {}, () => p.mode !== 'air')
-    const f = p.ev.filter(([n]) => n === 'figure').at(-1)?.[1]; assert.equal(p.mode, 'roule', dir); assert.equal(!!f.furie, !!plein, dir); if (plein) { console.log(f.noms.join(' + '), f.pts); assert.ok(f.pts >= 5000 && p.mana === 0) }
+{ // Furie : lancée au début d'un très gros saut elle paie ; lancée trop tard, c'est la chute et zéro point ; elle ne change pas la trajectoire
+  const { FURIES, scene, DUREE_FURIE } = await import('./js/furies.js')
+  const saut = (attente, mana = 1) => {
+    const p = nouveau(), m = MEGAS[1]; p.placer(m.x + m.dx * 2, m.z + m.dz * 2, cap(m)); p.mana = mana
+    avancer(p, 12, { gaz: 1 }, () => p.mode === 'air' && Math.hypot(p.c.x - m.x, p.c.z - m.z) > 90); avancer(p, attente, {}); const prevu = p.tempsDeVol(); avancer(p, 0.05, { saut: true }); const n = p.furie?.n; avancer(p, 1, {}); const c = p.c.clone(); avancer(p, 8, {}, () => p.mode !== 'air')
+    return { p, c, n, prevu, f: p.ev.filter(([k]) => k === 'figure').at(-1)?.[1] }
   }
+  const bon = saut(0.15), sans = saut(0.15, 0), tard = saut(1.6)
+  assert.ok(bon.prevu > DUREE_FURIE); assert.equal(bon.p.mode, 'roule'); assert.ok(bon.f.furie && bon.f.pts >= 5000 && bon.p.mana === 0); assert.ok(bon.c.distanceTo(sans.c) < 0.3, 'la Furie change le saut'); assert.ok(!sans.f?.furie)
+  assert.equal(tard.p.mode, 'chute'); assert.equal(tard.p.score, 0); assert.ok(tard.p.ev.some(([k, d]) => k === 'chute' && d.furie))
+  const p = nouveau(), vues = new Set(); let avant = 0; for (let k = 0; k < 200; k++) { p.lancerFurie(); assert.notEqual(p.furie.n, avant); avant = p.furie.n; vues.add(avant) } assert.equal(vues.size, FURIES.length)
+  for (let n = 1; n <= FURIES.length; n++) for (const t of [0, 1]) { const o = scene(n, t); for (const m of [o.tout, o.moto, o.pilote]) assert.ok(m.p.length() < 1e-6 && Math.abs(m.q.w) > 0.9999, `Furie ${n} : pas en selle à ${t}`) }
+  console.log('Furies : bon,', bon.prevu.toFixed(1), 's de vol')
 }
 { // une voiture renverse ; hors de la route, non
   const p = nouveau(), a = placeVoiture(VOITURES[0], 3, {}); p.temps = 0; p.placer(a.x, a.z, 0); p.immunite = 0

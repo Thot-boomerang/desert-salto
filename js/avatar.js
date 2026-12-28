@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.js'
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js'
 import { toile } from './rendu.js'
 import { poilu, faireVisage, coussinets, COUCHES } from './peluche.js'
+import { scene as sceneFurie } from './furies.js'
 import { GARDE, Pantin, base } from './physique.js'
 import { borne, lisse, melange, hauteur, normale } from './monde.js'
 
@@ -165,7 +166,10 @@ const POSTURES = {
   4: { b: [0, 2.02, 0.22], u: [0, 1.6, 0.28], t: [0, 1.36, 0.42], mg: [0.38, 1.2, 0.36], md: [-0.38, 1.2, 0.36], pg: [0.16, 2.86, 0.05], pd: [-0.16, 2.86, 0.3] },
   5: { b: [0, 1.88, -0.3], u: [0, 2.36, -0.22], t: [0, 2.62, -0.18], mg: [0.74, 2.42, -0.1], md: [-0.74, 2.42, -0.3], pg: [0.1, 1.08, -0.08], pd: [-0.1, 1.08, -0.52] },
   6: { b: [0, 1.16, -0.08], u: [0, 1.24, -0.56], t: [0, 1.4, -0.78], mg: [0.3, 1.42, -0.86], md: [-0.3, 1.42, -0.86], pg: [0.2, 1.42, 0.72], pd: [-0.2, 1.42, 0.72] },
-  7: { b: [0, 2.35, -0.35], u: [0, 2.6, 0.06], t: [0, 2.8, 0.24], mg: [0.74, 2.72, 0.05], md: [-0.74, 2.72, 0.05], pg: [0.18, 2.3, -1.2], pd: [-0.18, 2.3, -1.2] },
+  // Poses des Furies : 8 en étoile, 9 bras levés, 10 bras tendus devant.
+  8: { b: [0, 1.15, -0.2], u: [0, 1.65, -0.16], t: [0, 1.91, -0.1], mg: [0.7, 1.95, -0.1], md: [-0.7, 1.95, -0.1], pg: [0.52, 0.42, -0.2], pd: [-0.52, 0.42, -0.2] },
+  9: { b: [0, 1.15, -0.2], u: [0, 1.65, -0.18], t: [0, 1.9, -0.12], mg: [0.24, 2.15, -0.1], md: [-0.24, 2.15, -0.1], pg: [0.22, 0.3, -0.1], pd: [-0.22, 0.3, -0.35] },
+  10: { b: [0, 1.1, -0.3], u: [0, 1.55, -0.45], t: [0, 1.8, -0.42], mg: [0.18, 1.45, 0.08], md: [-0.18, 1.45, 0.08], pg: [0.25, 0.45, 0.2], pd: [-0.25, 0.45, 0.2] },
   3: { b: [-0.08, 1.2, -0.25], u: [-0.05, 1.6, 0.02], t: [-0.04, 1.84, 0.12], pg: [-0.42, 1.28, 0.42] }
 }
 const COTE_BRAS = V(1, 0.1, -0.35)
@@ -220,6 +224,7 @@ export class Avatar {
 
   // e : { mode, c, q, v, direction, pose, pied, capPied, course, pantin?, charge, repos? }
   maj(dt, e, camera) {
+    const F = this.enFurie = e.furie ? sceneFurie(e.furie.n, e.furie.t) : null; if (F) e = { ...e, pose: F.pose }
     if (e.mode !== this.mode) {
       const avant = this.mode; this.mode = e.mode
       if (e.mode === 'chute') this.pantin = e.pantin ?? new Pantin(this.J, V().copy(e.v).add(V(0, 2.2, 0)))
@@ -244,6 +249,10 @@ export class Avatar {
     this.moto.quaternion.multiply(Q().setFromAxisAngle(V(0, 0, 1), this.penche))
     // Elle se cabre autour de la roue arrière, elle pique du nez autour de la roue avant.
     const pz = this.tangage > 0 ? -0.72 : 0.74; this.moto.position.add(V(0, 0, pz).applyQuaternion(this.moto.quaternion)); this.moto.quaternion.multiply(Q().setFromAxisAngle(V(1, 0, 0), -this.tangage)); this.moto.position.sub(V(0, 0, pz).applyQuaternion(this.moto.quaternion))
+    if (F) { // la moto vit sa vie, autour du centre du saut
+      const G = Q().copy(e.q).multiply(F.tout.q); this.moto.quaternion.copy(G).multiply(F.moto.q)
+      this.moto.position.copy(F.moto.p).applyQuaternion(G).add(e.c).add(V(0, -GARDE, 0).applyQuaternion(this.moto.quaternion))
+    }
     this.corps.position.y = this.enfonce; this.pivot.position.y = 1.1 + this.enfonce; this.rAv.position.y = 0.35 - this.enfonce; // la fourche coulisse, les roues restent au sol
     this.train.rotation.y = e.direction * (e.mode === 'air' ? 0.25 : melange(0.5, 0.14, Math.min(1, Math.abs(vit) / 20)))
     this.tour += (e.mode === 'air' ? Math.max(vit, e.gaz ? 24 : 0) : vit) * dt / RAV; this.rAv.rotation.x = this.rAr.rotation.x = this.tour
@@ -272,9 +281,11 @@ export class Avatar {
     const jambe = lisse(0.42, 0.75, Math.abs(this.penche)); if (jambe > 0 && !e.pose) (this.penche < 0 ? pg : pd).lerp(V(this.penche < 0 ? 0.52 : -0.52, 0.42, 0.42), jambe) // grand virage : la jambe sort
     if (this.coup) { const c = this.coup, f = Math.sin(Math.PI * Math.min(1, c.t * 1.15)), s = c.cote; if (c.genre) (s > 0 ? pg : pd).lerp(V(s * 0.95, 0.95, 0.1), f); else (s > 0 ? mg : md).lerp(V(s * 0.8, 1.55, 0.25), f); u.x += s * 0.08 * f }
     let M = this.moto.matrixWorld
-    if (e.pose === 7) { // le pilote plane pendant que la moto tourne toute seule sous lui
-      this.qFixe ??= e.q.clone(); M = new THREE.Matrix4().compose(V(0, -GARDE, 0).applyQuaternion(this.qFixe).add(e.c), this.qFixe, V(1, 1, 1))
-    } else this.qFixe = null
+    let qPilote = this.moto.quaternion; const Fu = this.enFurie
+    if (Fu) { // et le pilote la sienne, autour de ses hanches
+      const G = Q().copy(e.q).multiply(Fu.tout.q), H = V(0, 1.15, -0.2); qPilote = Q().copy(G).multiply(Fu.pilote.q)
+      M = new THREE.Matrix4().compose(V(0, -GARDE, 0).add(H).add(Fu.pilote.p).applyQuaternion(G).add(e.c).sub(H.applyQuaternion(qPilote)), qPilote, V(1, 1, 1))
+    }
     B[0].copy(b); B[1].copy(u); B[2].copy(t)
     for (const s of [0, 1]) {
       const g = s ? -1 : 1
@@ -282,7 +293,7 @@ export class Avatar {
       ik(B[3 + s], B[7 + s], 0.29, 0.28, V(COTE_BRAS.x * g, COTE_BRAS.y, COTE_BRAS.z), B[5 + s]); ik(B[9 + s], B[13 + s], 0.44, 0.46, V(g * 0.28, 0.35, 1), B[11 + s])
     }
     for (const j of B) j.applyMatrix4(M)
-    this.qCorps.copy(e.pose === 7 ? this.qFixe : this.moto.quaternion); if (this.poseVue === 4) this.qCorps.multiply(Q().setFromAxisAngle(V(1, 0, 0), 2.6 * k))
+    this.qCorps.copy(qPilote); if (this.poseVue === 4) this.qCorps.multiply(Q().setFromAxisAngle(V(1, 0, 0), 2.6 * k))
   }
   aPied(dt, e) {
     const c = e.course ?? 0, B = this.but; this.phase += dt * 11 * c

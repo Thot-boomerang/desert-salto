@@ -1,6 +1,7 @@
 // La conduite, les figures, les chutes. Aucun rendu ici : ce fichier se teste avec Node (test.mjs).
 // Repère de la moto : +Z devant, +Y en haut, +X à gauche.
 import * as THREE from '../vendor/three.module.js'
+import { FURIES, DUREE_FURIE } from './furies.js'
 import { hauteur, normale, dansParc, piste, obstacleProche, RAILS, VOITURES, placeVoiture, borne, melange, DEMI } from './monde.js'
 
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion()
@@ -8,9 +9,7 @@ export const GRAVITE = 12.5, GARDE = 0.75 // GARDE : hauteur du centre de la mot
 const VMAX = 31, VNITRO = 44, TAU = Math.PI * 2
 export const MODES = ['roule', 'air', 'grind', 'chute', 'debout', 'monte']
 // Poses tenues : nom, points par seconde, temps qu'il faut pour se remettre en selle après l'avoir lâchée.
-export const POSES = [null, ['Superman', 420, 0.1], ['Sans les mains', 360, 0.08], ['Can-can', 380, 0.08], ['Poirier', 850, 0.3], ['Surf sur la selle', 700, 0.25], ['Sieste', 700, 0.25], ['Envol', 0, 0]]
-// Tricks de Furie, selon la direction tenue : nom, axe, tours, pose.
-export const FURIES = { neutre: ['Le grand envol', 'z', 2, 7], arriere: ['Tornade du désert', 'x', -3, 5], avant: ['Fusée infernale', 'x', 2, 1], cote: ['Toupie royale', 'y', 3, 4] }
+export const POSES = [null, ['Superman', 420, 0.1], ['Sans les mains', 360, 0.08], ['Can-can', 380, 0.08], ['Poirier', 850, 0.3], ['Surf sur la selle', 700, 0.25], ['Sieste', 700, 0.25]]
 const PTS_FURIE = 5000, PLEIN = 6500, TENIR = 3.5 // TENIR : secondes au sol avant que l'enchaînement retombe
 export const multiplier = (nb) => Math.min(5, 1 + 0.5 * Math.max(0, nb - 1)) // 2 figures ×1,5, 3 ×2, 4 ×2,5… ×5 au plus
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1)
@@ -105,18 +104,18 @@ export class Pilote {
   tomber(par = null, voiture = false) {
     if (!this.surMoto) return
     this.pantin = new Pantin(this.joints(), t3.copy(this.v).multiplyScalar(0.85).add(t2.set(0, 2.2, 0)).clone())
-    this.mode = 'chute'; this.t = 0; this.pose = 0; this.furie = null; this.mana = Math.max(0, this.mana - 0.3); this.rail = null; this.tGrind = 0; this.charge = 0; this.turbo = 0; this.calme = 0
+    const furie = !!this.furie; this.mode = 'chute'; this.t = 0; this.pose = 0; this.furie = null; this.mana = Math.max(0, this.mana - 0.3); this.rail = null; this.tGrind = 0; this.charge = 0; this.turbo = 0; this.calme = 0
     this.chaine = 0; this.tChaine = 0; this.vues = []
     const l = Math.min(1, this.v.length() / 25) // plus on allait vite, plus la moto part en tonneaux
     this.w.set(3 + 7 * l, Math.sin(this.c.z * 7) * 4, Math.sin(this.c.x * 9) * 6 * l + 2)
     this.v.multiplyScalar(0.75)
-    this.signaler('chute', { par, voiture })
+    this.signaler('chute', { par, voiture, furie })
   }
   // Un rival nous frappe : `genre` 0 = coup de poing, 1 = coup de pied.
   parer(force) { if (this.bouclier <= 0) return false; this.bouclier = Math.max(0, this.bouclier - force); if (!this.bouclier) this.immunite = 1; this.signaler('bouclier'); return true }
   // Le ressort : on s'envole, du sol comme en plein vol.
   bondir() {
-    if (this.mode !== 'roule' && this.mode !== 'air') return false
+    if ((this.mode !== 'roule' && this.mode !== 'air') || this.furie) return false // pas d'aide pendant une Furie
     this.v.y = Math.max(this.v.y, 0) + 13; this.c.y += 0.08; if (this.mode === 'roule') { this.charge = 0; this.decoller() }
     this.signaler('ressort'); return true
   }
@@ -235,7 +234,7 @@ export class Pilote {
     if (this.buter()) return
     c.addScaledVector(v, dt)
     const special = this.axe('special', e.saut ? 1 : 0)
-    if (special && !this.furie && !this.furieFaite && this.mana >= 1) this.lancerFurie(e)
+    if (special && !this.furie && !this.furieFaite && this.mana >= 1) this.lancerFurie()
     if (this.furie) return this.jouerFurie(dt)
     const touche = this.axe('pitch', e.pitch), stick = this.tAir > 0.1 ? e.stick ?? 0 : 0, pitch = Math.abs(stick) > Math.abs(touche) ? stick : touche, cle = this.axe('yaw', e.vrille), sy = this.tAir > 0.3 ? e.stickY ?? 0 : 0, yaw = Math.abs(sy) > Math.abs(cle) ? sy : cle, roll = this.axe('roll', e.roll)
     // Les côtés : la moto dérive un peu de ce côté.
@@ -277,7 +276,7 @@ export class Pilote {
   }
   toucher() {
     const { c, v } = this
-    if (this.accrocher()) return
+    if (!this.furie && this.accrocher()) return // un rail ne sauve pas une Furie
     normale(c.x, c.z, n, 0.55)
     if ((c.y - hauteur(c.x, c.z)) * n.y <= GARDE && v.dot(n) < 0) this.atterrir() // v.n > 0 : on quitte une lèvre, on ne se pose pas
   }
@@ -285,17 +284,24 @@ export class Pilote {
   // Secondes avant de retoucher le sol, à peu près.
   resteVol() { return (this.v.y + Math.sqrt(Math.max(0, this.v.y ** 2 + 2 * GRAVITE * Math.max(0, this.c.y - hauteur(this.c.x, this.c.z))))) / GRAVITE }
 
-  lancerFurie(e) {
-    const p = e.pitch || e.stick || 0, f = FURIES[p < -0.4 ? 'arriere' : p > 0.4 ? 'avant' : Math.abs(e.dir) > 0.4 ? 'cote' : 'neutre'], reste = this.resteVol()
-    this.furie = { nom: f[0], axe: f[1] === 'x' ? X : f[1] === 'y' ? Y : Z, angle: f[2] * TAU, pose: f[3], duree: borne(reste * 0.82, 1, 2.8), t: 0, q: this.q.clone() }
-    this.mana = 0; this.signaler('furie', { nom: f[0] })
+  // Les mêmes secondes, mais en suivant toute la trajectoire : au-dessus d'une falaise, le sol est bien plus loin qu'il n'y paraît.
+  tempsDeVol() {
+    for (let s = 0.05; s < 9; s += 0.05) if (this.c.y + this.v.y * s - GRAVITE * s * s / 2 - GARDE <= hauteur(borne(this.c.x + this.v.x * s, -DEMI, DEMI), borne(this.c.z + this.v.z * s, -DEMI, DEMI))) return s
+    return 9
+  }
+
+  // La Furie est tirée au hasard, jamais deux fois la même de suite. Elle dure toujours autant et ne change rien au saut :
+  // toucher le sol avant la fin, c'est la chute et zéro point.
+  lancerFurie() {
+    let n = 1 + Math.floor(Math.random() * (this.nFurie ? FURIES.length - 1 : FURIES.length)); if (this.nFurie && n >= this.nFurie) n++
+    this.nFurie = n; this.furie = { n, nom: FURIES[n - 1][0], t: 0, q: this.q.clone() }
+    this.mana = 0; this.pose = 0; this.signaler('furie', { nom: this.furie.nom })
   }
   jouerFurie(dt) {
-    const f = this.furie; f.t = Math.min(1, f.t + dt / f.duree)
-    const s = f.t * f.t * (3 - 2 * f.t)
-    this.q.copy(f.q).multiply(q1.setFromAxisAngle(f.axe, f.angle * s)); this.w.set(0, 0, 0)
-    this.pose = f.t < 0.86 ? f.pose : 0; this.enSelleDans = this.pose ? 0.1 : this.enSelleDans - dt
-    if (f.t >= 1) { this.furie = null; this.furieFaite = f.nom; this.pose = 0 }
+    const f = this.furie, v = this.v; f.t = Math.min(1, f.t + dt / DUREE_FURIE)
+    t3.set(v.x, 0, v.z); if (t3.lengthSq() < 4) t3.copy(Z).applyQuaternion(f.q).setY(0) // la moto se remet peu à peu droite, dans le sens du saut
+    this.q.slerpQuaternions(f.q, base(t3.normalize().clone(), Y, q1), Math.min(1, f.t * 1.5)); this.w.set(0, 0, 0); this.enSelleDans = 0
+    if (f.t >= 1) { this.furie = null; this.furieFaite = f.nom }
     this.toucher()
   }
 

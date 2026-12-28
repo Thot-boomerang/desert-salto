@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.js'
 import * as M from './monde.js'
 import { Pilote } from './physique.js'
+import { DUREE_FURIE } from './furies.js'
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), hasard = (a, b) => a + Math.random() * (b - a), tour = (a) => Math.atan2(Math.sin(a), Math.cos(a)), TAU = Math.PI * 2
 // Ce qu'un bot sait utiliser, et ses chances de le tirer d'une boîte « ? ».
@@ -78,10 +79,10 @@ export class Bot {
 
   // ---- en l'air : un tour s'il a le temps, puis il se remet droit
   voltige() {
-    const { p, e } = this, reste = p.resteVol(), s = this.saut ??= { axe: '', pose: 0, rate: Math.random() > this.adresse, furie: Math.random() < 0.15, repos: Math.random() < 0.25 }
+    const { p, e } = this, reste = p.resteVol(), s = this.saut ??= { axe: '', pose: 0, rate: Math.random() > this.adresse, furie: Math.random() < 0.6, repos: Math.random() < 0.25 }
     e.gaz = e.frein = e.dir = e.pitch = e.roll = e.vrille = e.pose = 0; e.saut = false
     if (p.tAir < 0.12 || p.furie) return
-    if (s.furie && p.mana >= 1 && reste > 2 && !p.furieFaite) { e.saut = true; return }
+    if (s.furie && p.mana >= 1 && !p.furieFaite && p.tempsDeVol() > DUREE_FURIE + 0.1) { e.saut = true; return }
     if (!s.axe && !s.repos && reste > 1.1) { const [a, k, sens] = [['pitch', 'x', -1], ['pitch', 'x', 1], ['vrille', 'y', 1], ['vrille', 'y', -1], ['roll', 'z', 1]][Math.floor(Math.random() * 5)]; Object.assign(s, { axe: a, k, sens, debut: p.tours[k], fini: false }); if (reste > 1.9 && Math.random() < 0.15) s.pose = 1 + Math.floor(Math.random() * 6) }
     if (s.axe && !s.fini) { if (Math.abs(p.tours[s.k] - s.debut) > TAU - 1.05 && !s.rate) { s.fini = true; if (reste > 2.1 && Math.random() < 0.3) s.axe = '' } else e[s.axe] = s.sens }
     if (s.pose && (reste > 0.8 || s.rate)) e.pose = s.pose

@@ -1,5 +1,6 @@
 // Le multijoueur : le navigateur de l'hôte fait serveur, les autres s'y connectent directement (WebRTC, mise en relation par PeerJS).
 import { MOTOS, TETES } from './avatar.js'
+import { FURIES } from './furies.js'
 export const MAX_JOUEURS = 6, TOTAL = 10 // les bots complètent jusqu'à 10 sur la map
 const BOTS = [['Biscotte', 4], ['Turbo', 1], ['Mochi', 2], ['Kevin', 3], ['Patate', 5], ['Rocky', 6], ['Nugget', 7], ['Pixel', 8], ['Gaston', 9]].map(([nom, tete], i) => ({ id: `bot-${i + 2}`, nom: `Bot ${nom}`, moto: (i * 3 + 1) % 10, tete, numero: i + 2, score: 0 }))
 export const estBot = (id) => id.startsWith('bot-')
@@ -18,7 +19,7 @@ const LIRE = {
   bienvenue: (m) => ({ id: txt(m.id, 60), phase: m.phase === 'jeu' ? 'jeu' : 'salon', reste: nb(m.reste), tours: (Array.isArray(m.tours) ? m.tours.slice(0, 400) : []).map((v) => ent(v, 99999)), joueurs: liste(m.joueurs) }),
   joueurs: (m) => ({ joueurs: liste(m.joueurs) }),
   depart: (m) => ({ duree: ent(m.duree, 3600) }), temps: (m) => ({ reste: nb(m.reste) }), fin: (m) => ({ joueurs: liste(m.joueurs) }), plein: () => ({}),
-  s: (m) => ({ t: nb(m.t, 1e13), m: ent(m.m, 5), p: vec(m.p, 3), q: vec(m.q, 4), v: vec(m.v, 3), d: nb(m.d, 1), o: ent(m.o, 7), f: !!m.f, r: vec(m.r, 3), h: nb(m.h, 100), c: nb(m.c, 1), n: ent(m.n, 1e7), i: !!m.i, g: nb(m.g, 1), z: !!m.z, u: !!m.u, w: ent(m.w, 2), y: ent(m.y, 7) }),
+  s: (m) => ({ t: nb(m.t, 1e13), m: ent(m.m, 5), p: vec(m.p, 3), q: vec(m.q, 4), v: vec(m.v, 3), d: nb(m.d, 1), o: ent(m.o, 7), f: ent(m.f, FURIES.length), ft: Math.max(0, nb(m.ft, 1)), r: vec(m.r, 3), h: nb(m.h, 100), c: nb(m.c, 1), n: ent(m.n, 1e7), i: !!m.i, g: nb(m.g, 1), z: !!m.z, u: !!m.u, w: ent(m.w, 2), y: ent(m.y, 7) }),
   coup: (m) => ({ a: txt(m.a, 60), g: ent(m.g, 4), d: vec(m.d, 2).map((v) => Math.max(-1, Math.min(1, v))), c: m.c < 0 ? -1 : 1 }),
   tir: (m) => ({ a: txt(m.a, 60), g: ent(m.g, 4), p: vec(m.p, 3), v: vec(m.v, 3) }),
   tombe: (m) => ({ par: txt(m.par, 60) }), objet: (m) => ({ n: ent(m.n, 1999), g: ent(m.g, 99999) }),
